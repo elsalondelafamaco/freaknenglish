@@ -293,6 +293,20 @@ export type PromoInput = Partial<
   Omit<PromoAdmin, "id" | "redemptions" | "estado" | "createdAt">
 >;
 
+// ─── Freakn Lab ────────────────────────────────────────────────────────
+// Práctica libre: ninguna de estas llamadas guarda puntajes ni progreso.
+export type LabNivel = "beginner" | "intermediate";
+export type LabJuego = { id: string; title: string; topic: string | null; level: LabNivel; position: number };
+export type LabJuegoAdmin = LabJuego & { isPublished: boolean; createdAt: string; updatedAt: string };
+export type LabJuegoConHtml = LabJuego & { html: string };
+export type LabJuegoAdminConHtml = LabJuegoAdmin & { html: string };
+export type LabJuegoInput = { title?: string; topic?: string | null; level?: LabNivel; html?: string; isPublished?: boolean };
+
+export const labApi = {
+  juegos: () => apiGet<LabJuego[]>("/lab/games"),
+  juego: (id: string) => apiGet<LabJuegoConHtml>(`/lab/games/${id}`),
+};
+
 export const settingsApi = {
   contact: () => apiGet<{ whatsappNumber: string; whatsappMessage: string }>("/public/settings"),
   site: () => apiGet<SiteContentOverrides>("/public/settings/site"),
@@ -802,6 +816,12 @@ export const adminApi = {
   crearPromo: (body: PromoInput) => apiPost<PromoAdmin>("/admin/promotions", body),
   actualizarPromo: (id: string, body: PromoInput) => apiPatch<PromoAdmin>(`/admin/promotions/${id}`, body),
   borrarPromo: (id: string) => apiDelete<{ ok: boolean }>(`/admin/promotions/${id}`),
+  labJuegos: () => apiGet<LabJuegoAdmin[]>("/admin/lab/games"),
+  labJuego: (id: string) => apiGet<LabJuegoAdminConHtml>(`/admin/lab/games/${id}`),
+  crearLabJuego: (body: LabJuegoInput) => apiPost<LabJuegoAdmin>("/admin/lab/games", body),
+  actualizarLabJuego: (id: string, body: LabJuegoInput) => apiPatch<LabJuegoAdmin>(`/admin/lab/games/${id}`, body),
+  borrarLabJuego: (id: string) => apiDelete<{ ok: boolean }>(`/admin/lab/games/${id}`),
+  reordenarLab: (level: LabNivel, ids: string[]) => apiPost<{ ok: boolean }>("/admin/lab/games/reorder", { level, ids }),
   calendar: (from: string, to: string) =>
     apiGet<{
       teachers: Array<{ id: string; fullName: string }>;

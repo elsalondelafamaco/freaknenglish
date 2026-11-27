@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Clock,
   FileBarChart,
+  FlaskConical,
   Globe,
   HardDrive,
   HeartPulse,
@@ -53,12 +54,13 @@ const STUDENT_NAV: readonly NavEntry[] = [
   { to: "/app", label: "Inicio", tKey: "nav.home", icon: Home, end: true },
   { to: "/app/calendar", label: "Calendario", tKey: "nav.calendar", icon: CalendarDays },
   { to: "/app/learning", label: "Aprender", tKey: "nav.learning", icon: Sparkles },
+  { to: "/app/lab", label: "Freakn Lab", tKey: "nav.lab", icon: FlaskConical },
   { to: "/app/material", label: "Material", tKey: "nav.mymaterial", icon: BookOpen },
   { to: "/app/reports", label: "Reportes", tKey: "nav.myreports", icon: FileBarChart },
   { to: "/boards", label: "Boards", tKey: "nav.boards", icon: LayoutGrid },
   { to: "/app/settings", label: "Perfil", tKey: "nav.settings", icon: User },
 ];
-const STUDENT_BOTTOM = ["/app", "/app/calendar", "/app/learning", "/app/material", "/app/settings"];
+const STUDENT_BOTTOM = ["/app", "/app/calendar", "/app/learning", "/app/lab", "/app/settings"];
 // Sin suscripción activa solo hay estado/planes y cuenta.
 const STUDENT_SIN_PLAN = ["/app", "/app/settings"];
 
@@ -105,6 +107,7 @@ const ADMIN_GROUPS: readonly NavGroup[] = [
       { to: "/admin/plans", label: "Planes", tKey: "nav.plans", icon: Tag },
       { to: "/admin/promos", label: "Promociones", tKey: "nav.promos", icon: Percent },
       { to: "/admin/content", label: "Contenido", tKey: "nav.content", icon: Sparkles },
+      { to: "/admin/lab", label: "Freakn Lab", tKey: "nav.lab", icon: FlaskConical },
       { to: "/admin/resources", label: "Material extra", tKey: "nav.material", icon: BookOpen },
       { to: "/admin/site", label: "Sitio", tKey: "nav.site", icon: Globe },
       { to: "/admin/content-prompt", label: "Prompt IA", tKey: "nav.prompt", icon: Bot },
@@ -151,6 +154,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // Detalle de módulo (/app/learning/<id>): el HTML de la lección va a sangre.
   const isLessonViewer = /^\/app\/learning\/[^/]+/.test(pathname);
+  // Juego del Lab (/app/lab/<id>): ocupa toda la pantalla útil, sin barra de abajo.
+  const isLabPlayer = /^\/app\/lab\/[^/]+/.test(pathname);
 
   // El menú del celular se cierra solo al cambiar de pantalla y con Escape.
   useEffect(() => setOpen(false), [pathname]);
@@ -234,7 +239,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     ? (GRUPOS.flatMap((g) => g.items).filter((i) => STUDENT_BOTTOM.includes(i.to)))
     : [];
   const mostrarBottom =
-    bottomItems.length > 0 && !pathname.startsWith("/boards") && !pathname.startsWith("/app/checkpoint");
+    bottomItems.length > 0 && !pathname.startsWith("/boards") && !pathname.startsWith("/app/checkpoint") && !isLabPlayer;
   // Lo que no cabe abajo vive en el menú del encabezado.
   const gruposMenu: NavGroup[] = soloEstudiante
     ? [
@@ -425,6 +430,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             "mx-auto",
             isLessonViewer
               ? "max-w-none px-0 py-0 sm:px-4 sm:py-6 lg:px-6 lg:py-10"
+              : isLabPlayer
+                ? "max-w-none px-0 py-0 lg:px-6 lg:py-10"
               : pathname.startsWith("/boards") || pathname.startsWith("/app/learning")
                 ? "max-w-none px-2 py-6 sm:px-4 lg:px-6 lg:py-10"
                 : "max-w-6xl px-4 py-6 sm:px-5 lg:py-10",

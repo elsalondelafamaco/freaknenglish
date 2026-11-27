@@ -26,6 +26,7 @@ import { JobsModule } from './modules/jobs/jobs.module'
 import { SchedulingModule } from './modules/scheduling/scheduling.module'
 import { ExchangeModule } from './modules/exchange/exchange.module'
 import { PromotionsModule } from './modules/promotions/promotions.module'
+import { LabModule } from './modules/lab/lab.module'
 
 /**
  * ¿El endpoint (o su controlador) pidió este límite con @Throttle? @Throttle
@@ -90,6 +91,7 @@ function pideLimite(ctx: ExecutionContext, nombre: string): boolean {
     SchedulingModule,
     ExchangeModule,
     PromotionsModule,
+    LabModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, BootstrapService],
 })

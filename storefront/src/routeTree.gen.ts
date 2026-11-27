@@ -48,6 +48,7 @@ import { Route as AuthenticatedAdminResourcesRouteImport } from './routes/_authe
 import { Route as AuthenticatedAdminPromosRouteImport } from './routes/_authenticated/admin.promos'
 import { Route as AuthenticatedAdminPayrollRouteImport } from './routes/_authenticated/admin.payroll'
 import { Route as AuthenticatedAdminNotificationsRouteImport } from './routes/_authenticated/admin.notifications'
+import { Route as AuthenticatedAdminLabRouteImport } from './routes/_authenticated/admin.lab'
 import { Route as AuthenticatedAdminContentPromptRouteImport } from './routes/_authenticated/admin.content-prompt'
 import { Route as AuthenticatedAdminContentRouteImport } from './routes/_authenticated/admin.content'
 import { Route as AuthenticatedAdminCleanupRouteImport } from './routes/_authenticated/admin.cleanup'
@@ -59,6 +60,7 @@ import { Route as AuthenticatedTeacherContentIndexRouteImport } from './routes/_
 import { Route as AuthenticatedAppReportsIndexRouteImport } from './routes/_authenticated/app.reports.index'
 import { Route as AuthenticatedAppMaterialIndexRouteImport } from './routes/_authenticated/app.material.index'
 import { Route as AuthenticatedAppLearningIndexRouteImport } from './routes/_authenticated/app.learning.index'
+import { Route as AuthenticatedAppLabIndexRouteImport } from './routes/_authenticated/app.lab.index'
 import { Route as AuthenticatedAdminUsersIndexRouteImport } from './routes/_authenticated/admin.users.index'
 import { Route as AuthenticatedAdminPlansIndexRouteImport } from './routes/_authenticated/admin.plans.index'
 import { Route as AuthenticatedTeacherStudentsStudentIdRouteImport } from './routes/_authenticated/teacher.students.$studentId'
@@ -66,6 +68,7 @@ import { Route as AuthenticatedTeacherMaterialResourceIdRouteImport } from './ro
 import { Route as AuthenticatedTeacherContentModuleIdRouteImport } from './routes/_authenticated/teacher.content.$moduleId'
 import { Route as AuthenticatedAppReportsReportIdRouteImport } from './routes/_authenticated/app.reports.$reportId'
 import { Route as AuthenticatedAppLearningModuleIdRouteImport } from './routes/_authenticated/app.learning.$moduleId'
+import { Route as AuthenticatedAppLabGameIdRouteImport } from './routes/_authenticated/app.lab.$gameId'
 import { Route as AuthenticatedAppCheckpointCheckpointIdRouteImport } from './routes/_authenticated/app.checkpoint.$checkpointId'
 import { Route as AuthenticatedAdminUsersIdRouteImport } from './routes/_authenticated/admin.users.$id'
 import { Route as AuthenticatedBoardsBoardIdPagesPageIdRouteImport } from './routes/_authenticated/boards.$boardId.pages.$pageId'
@@ -284,6 +287,11 @@ const AuthenticatedAdminNotificationsRoute =
     path: '/notifications',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminLabRoute = AuthenticatedAdminLabRouteImport.update({
+  id: '/lab',
+  path: '/lab',
+  getParentRoute: () => AuthenticatedAdminRoute,
+} as any)
 const AuthenticatedAdminContentPromptRoute =
   AuthenticatedAdminContentPromptRouteImport.update({
     id: '/content-prompt',
@@ -349,6 +357,12 @@ const AuthenticatedAppLearningIndexRoute =
     path: '/learning/',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const AuthenticatedAppLabIndexRoute =
+  AuthenticatedAppLabIndexRouteImport.update({
+    id: '/lab/',
+    path: '/lab/',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
 const AuthenticatedAdminUsersIndexRoute =
   AuthenticatedAdminUsersIndexRouteImport.update({
     id: '/',
@@ -391,6 +405,12 @@ const AuthenticatedAppLearningModuleIdRoute =
     path: '/learning/$moduleId',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const AuthenticatedAppLabGameIdRoute =
+  AuthenticatedAppLabGameIdRouteImport.update({
+    id: '/lab/$gameId',
+    path: '/lab/$gameId',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
 const AuthenticatedAppCheckpointCheckpointIdRoute =
   AuthenticatedAppCheckpointCheckpointIdRouteImport.update({
     id: '/checkpoint/$checkpointId',
@@ -430,6 +450,7 @@ export interface FileRoutesByFullPath {
   '/admin/cleanup': typeof AuthenticatedAdminCleanupRoute
   '/admin/content': typeof AuthenticatedAdminContentRoute
   '/admin/content-prompt': typeof AuthenticatedAdminContentPromptRoute
+  '/admin/lab': typeof AuthenticatedAdminLabRoute
   '/admin/notifications': typeof AuthenticatedAdminNotificationsRoute
   '/admin/payroll': typeof AuthenticatedAdminPayrollRoute
   '/admin/promos': typeof AuthenticatedAdminPromosRoute
@@ -456,6 +477,7 @@ export interface FileRoutesByFullPath {
   '/teacher/': typeof AuthenticatedTeacherIndexRoute
   '/admin/users/$id': typeof AuthenticatedAdminUsersIdRoute
   '/app/checkpoint/$checkpointId': typeof AuthenticatedAppCheckpointCheckpointIdRoute
+  '/app/lab/$gameId': typeof AuthenticatedAppLabGameIdRoute
   '/app/learning/$moduleId': typeof AuthenticatedAppLearningModuleIdRoute
   '/app/reports/$reportId': typeof AuthenticatedAppReportsReportIdRoute
   '/teacher/content/$moduleId': typeof AuthenticatedTeacherContentModuleIdRoute
@@ -463,6 +485,7 @@ export interface FileRoutesByFullPath {
   '/teacher/students/$studentId': typeof AuthenticatedTeacherStudentsStudentIdRoute
   '/admin/plans/': typeof AuthenticatedAdminPlansIndexRoute
   '/admin/users/': typeof AuthenticatedAdminUsersIndexRoute
+  '/app/lab/': typeof AuthenticatedAppLabIndexRoute
   '/app/learning/': typeof AuthenticatedAppLearningIndexRoute
   '/app/material/': typeof AuthenticatedAppMaterialIndexRoute
   '/app/reports/': typeof AuthenticatedAppReportsIndexRoute
@@ -488,6 +511,7 @@ export interface FileRoutesByTo {
   '/admin/cleanup': typeof AuthenticatedAdminCleanupRoute
   '/admin/content': typeof AuthenticatedAdminContentRoute
   '/admin/content-prompt': typeof AuthenticatedAdminContentPromptRoute
+  '/admin/lab': typeof AuthenticatedAdminLabRoute
   '/admin/notifications': typeof AuthenticatedAdminNotificationsRoute
   '/admin/payroll': typeof AuthenticatedAdminPayrollRoute
   '/admin/promos': typeof AuthenticatedAdminPromosRoute
@@ -513,6 +537,7 @@ export interface FileRoutesByTo {
   '/teacher': typeof AuthenticatedTeacherIndexRoute
   '/admin/users/$id': typeof AuthenticatedAdminUsersIdRoute
   '/app/checkpoint/$checkpointId': typeof AuthenticatedAppCheckpointCheckpointIdRoute
+  '/app/lab/$gameId': typeof AuthenticatedAppLabGameIdRoute
   '/app/learning/$moduleId': typeof AuthenticatedAppLearningModuleIdRoute
   '/app/reports/$reportId': typeof AuthenticatedAppReportsReportIdRoute
   '/teacher/content/$moduleId': typeof AuthenticatedTeacherContentModuleIdRoute
@@ -520,6 +545,7 @@ export interface FileRoutesByTo {
   '/teacher/students/$studentId': typeof AuthenticatedTeacherStudentsStudentIdRoute
   '/admin/plans': typeof AuthenticatedAdminPlansIndexRoute
   '/admin/users': typeof AuthenticatedAdminUsersIndexRoute
+  '/app/lab': typeof AuthenticatedAppLabIndexRoute
   '/app/learning': typeof AuthenticatedAppLearningIndexRoute
   '/app/material': typeof AuthenticatedAppMaterialIndexRoute
   '/app/reports': typeof AuthenticatedAppReportsIndexRoute
@@ -550,6 +576,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/cleanup': typeof AuthenticatedAdminCleanupRoute
   '/_authenticated/admin/content': typeof AuthenticatedAdminContentRoute
   '/_authenticated/admin/content-prompt': typeof AuthenticatedAdminContentPromptRoute
+  '/_authenticated/admin/lab': typeof AuthenticatedAdminLabRoute
   '/_authenticated/admin/notifications': typeof AuthenticatedAdminNotificationsRoute
   '/_authenticated/admin/payroll': typeof AuthenticatedAdminPayrollRoute
   '/_authenticated/admin/promos': typeof AuthenticatedAdminPromosRoute
@@ -576,6 +603,7 @@ export interface FileRoutesById {
   '/_authenticated/teacher/': typeof AuthenticatedTeacherIndexRoute
   '/_authenticated/admin/users/$id': typeof AuthenticatedAdminUsersIdRoute
   '/_authenticated/app/checkpoint/$checkpointId': typeof AuthenticatedAppCheckpointCheckpointIdRoute
+  '/_authenticated/app/lab/$gameId': typeof AuthenticatedAppLabGameIdRoute
   '/_authenticated/app/learning/$moduleId': typeof AuthenticatedAppLearningModuleIdRoute
   '/_authenticated/app/reports/$reportId': typeof AuthenticatedAppReportsReportIdRoute
   '/_authenticated/teacher/content/$moduleId': typeof AuthenticatedTeacherContentModuleIdRoute
@@ -583,6 +611,7 @@ export interface FileRoutesById {
   '/_authenticated/teacher/students/$studentId': typeof AuthenticatedTeacherStudentsStudentIdRoute
   '/_authenticated/admin/plans/': typeof AuthenticatedAdminPlansIndexRoute
   '/_authenticated/admin/users/': typeof AuthenticatedAdminUsersIndexRoute
+  '/_authenticated/app/lab/': typeof AuthenticatedAppLabIndexRoute
   '/_authenticated/app/learning/': typeof AuthenticatedAppLearningIndexRoute
   '/_authenticated/app/material/': typeof AuthenticatedAppMaterialIndexRoute
   '/_authenticated/app/reports/': typeof AuthenticatedAppReportsIndexRoute
@@ -613,6 +642,7 @@ export interface FileRouteTypes {
     | '/admin/cleanup'
     | '/admin/content'
     | '/admin/content-prompt'
+    | '/admin/lab'
     | '/admin/notifications'
     | '/admin/payroll'
     | '/admin/promos'
@@ -639,6 +669,7 @@ export interface FileRouteTypes {
     | '/teacher/'
     | '/admin/users/$id'
     | '/app/checkpoint/$checkpointId'
+    | '/app/lab/$gameId'
     | '/app/learning/$moduleId'
     | '/app/reports/$reportId'
     | '/teacher/content/$moduleId'
@@ -646,6 +677,7 @@ export interface FileRouteTypes {
     | '/teacher/students/$studentId'
     | '/admin/plans/'
     | '/admin/users/'
+    | '/app/lab/'
     | '/app/learning/'
     | '/app/material/'
     | '/app/reports/'
@@ -671,6 +703,7 @@ export interface FileRouteTypes {
     | '/admin/cleanup'
     | '/admin/content'
     | '/admin/content-prompt'
+    | '/admin/lab'
     | '/admin/notifications'
     | '/admin/payroll'
     | '/admin/promos'
@@ -696,6 +729,7 @@ export interface FileRouteTypes {
     | '/teacher'
     | '/admin/users/$id'
     | '/app/checkpoint/$checkpointId'
+    | '/app/lab/$gameId'
     | '/app/learning/$moduleId'
     | '/app/reports/$reportId'
     | '/teacher/content/$moduleId'
@@ -703,6 +737,7 @@ export interface FileRouteTypes {
     | '/teacher/students/$studentId'
     | '/admin/plans'
     | '/admin/users'
+    | '/app/lab'
     | '/app/learning'
     | '/app/material'
     | '/app/reports'
@@ -732,6 +767,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/cleanup'
     | '/_authenticated/admin/content'
     | '/_authenticated/admin/content-prompt'
+    | '/_authenticated/admin/lab'
     | '/_authenticated/admin/notifications'
     | '/_authenticated/admin/payroll'
     | '/_authenticated/admin/promos'
@@ -758,6 +794,7 @@ export interface FileRouteTypes {
     | '/_authenticated/teacher/'
     | '/_authenticated/admin/users/$id'
     | '/_authenticated/app/checkpoint/$checkpointId'
+    | '/_authenticated/app/lab/$gameId'
     | '/_authenticated/app/learning/$moduleId'
     | '/_authenticated/app/reports/$reportId'
     | '/_authenticated/teacher/content/$moduleId'
@@ -765,6 +802,7 @@ export interface FileRouteTypes {
     | '/_authenticated/teacher/students/$studentId'
     | '/_authenticated/admin/plans/'
     | '/_authenticated/admin/users/'
+    | '/_authenticated/app/lab/'
     | '/_authenticated/app/learning/'
     | '/_authenticated/app/material/'
     | '/_authenticated/app/reports/'
@@ -1064,6 +1102,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminNotificationsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/lab': {
+      id: '/_authenticated/admin/lab'
+      path: '/lab'
+      fullPath: '/admin/lab'
+      preLoaderRoute: typeof AuthenticatedAdminLabRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/content-prompt': {
       id: '/_authenticated/admin/content-prompt'
       path: '/content-prompt'
@@ -1141,6 +1186,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppLearningIndexRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/_authenticated/app/lab/': {
+      id: '/_authenticated/app/lab/'
+      path: '/lab'
+      fullPath: '/app/lab/'
+      preLoaderRoute: typeof AuthenticatedAppLabIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
     '/_authenticated/admin/users/': {
       id: '/_authenticated/admin/users/'
       path: '/'
@@ -1190,6 +1242,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppLearningModuleIdRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/_authenticated/app/lab/$gameId': {
+      id: '/_authenticated/app/lab/$gameId'
+      path: '/lab/$gameId'
+      fullPath: '/app/lab/$gameId'
+      preLoaderRoute: typeof AuthenticatedAppLabGameIdRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
     '/_authenticated/app/checkpoint/$checkpointId': {
       id: '/_authenticated/app/checkpoint/$checkpointId'
       path: '/checkpoint/$checkpointId'
@@ -1236,6 +1295,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminCleanupRoute: typeof AuthenticatedAdminCleanupRoute
   AuthenticatedAdminContentRoute: typeof AuthenticatedAdminContentRoute
   AuthenticatedAdminContentPromptRoute: typeof AuthenticatedAdminContentPromptRoute
+  AuthenticatedAdminLabRoute: typeof AuthenticatedAdminLabRoute
   AuthenticatedAdminNotificationsRoute: typeof AuthenticatedAdminNotificationsRoute
   AuthenticatedAdminPayrollRoute: typeof AuthenticatedAdminPayrollRoute
   AuthenticatedAdminPromosRoute: typeof AuthenticatedAdminPromosRoute
@@ -1256,6 +1316,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminCleanupRoute: AuthenticatedAdminCleanupRoute,
   AuthenticatedAdminContentRoute: AuthenticatedAdminContentRoute,
   AuthenticatedAdminContentPromptRoute: AuthenticatedAdminContentPromptRoute,
+  AuthenticatedAdminLabRoute: AuthenticatedAdminLabRoute,
   AuthenticatedAdminNotificationsRoute: AuthenticatedAdminNotificationsRoute,
   AuthenticatedAdminPayrollRoute: AuthenticatedAdminPayrollRoute,
   AuthenticatedAdminPromosRoute: AuthenticatedAdminPromosRoute,
@@ -1279,8 +1340,10 @@ interface AuthenticatedAppRouteChildren {
   AuthenticatedAppSubscribeRoute: typeof AuthenticatedAppSubscribeRoute
   AuthenticatedAppIndexRoute: typeof AuthenticatedAppIndexRoute
   AuthenticatedAppCheckpointCheckpointIdRoute: typeof AuthenticatedAppCheckpointCheckpointIdRoute
+  AuthenticatedAppLabGameIdRoute: typeof AuthenticatedAppLabGameIdRoute
   AuthenticatedAppLearningModuleIdRoute: typeof AuthenticatedAppLearningModuleIdRoute
   AuthenticatedAppReportsReportIdRoute: typeof AuthenticatedAppReportsReportIdRoute
+  AuthenticatedAppLabIndexRoute: typeof AuthenticatedAppLabIndexRoute
   AuthenticatedAppLearningIndexRoute: typeof AuthenticatedAppLearningIndexRoute
   AuthenticatedAppMaterialIndexRoute: typeof AuthenticatedAppMaterialIndexRoute
   AuthenticatedAppReportsIndexRoute: typeof AuthenticatedAppReportsIndexRoute
@@ -1293,8 +1356,10 @@ const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppIndexRoute: AuthenticatedAppIndexRoute,
   AuthenticatedAppCheckpointCheckpointIdRoute:
     AuthenticatedAppCheckpointCheckpointIdRoute,
+  AuthenticatedAppLabGameIdRoute: AuthenticatedAppLabGameIdRoute,
   AuthenticatedAppLearningModuleIdRoute: AuthenticatedAppLearningModuleIdRoute,
   AuthenticatedAppReportsReportIdRoute: AuthenticatedAppReportsReportIdRoute,
+  AuthenticatedAppLabIndexRoute: AuthenticatedAppLabIndexRoute,
   AuthenticatedAppLearningIndexRoute: AuthenticatedAppLearningIndexRoute,
   AuthenticatedAppMaterialIndexRoute: AuthenticatedAppMaterialIndexRoute,
   AuthenticatedAppReportsIndexRoute: AuthenticatedAppReportsIndexRoute,

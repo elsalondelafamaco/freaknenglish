@@ -957,3 +957,24 @@ model TrmRate {
   @@index([validFrom(sort: Desc)])
   @@map("trm_rates")
 }
+
+/// Freakn Lab: juegos de vocabulario en HTML que cualquier estudiante con plan
+/// activo abre cuando quiere practicar. Es práctica libre: NO guarda puntajes,
+/// no califica y no cuenta como avance (no toca LessonProgress ni ActivityResult).
+model LabGame {
+  id          String       @id @default(uuid())
+  title       String
+  topic       String?
+  level       EnglishLevel
+  /// El juego completo (HTML autocontenido). Solo se envía al abrirlo, no en listados.
+  html        String       @db.Text
+  /// Orden dentro del nivel (0 = primero).
+  position    Int          @default(0)
+  /// Oculto por defecto: el admin lo publica cuando está listo.
+  isPublished Boolean      @default(false) @map("is_published")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  @@index([level, position])
+  @@map("lab_games")
+}

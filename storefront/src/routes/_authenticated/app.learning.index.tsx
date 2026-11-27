@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Check, Lock } from "lucide-react";
+import { ArrowRight, Check, FlaskConical, Lock } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { learningApi } from "@/lib/api/endpoints";
 import type { EnglishLevel, LearningModule } from "@/lib/domain/types";
@@ -255,6 +255,8 @@ function LearningIndex() {
       ))}
 
       <CheckpointBanner level={level} />
+
+      <LabEntrada />
     </div>
   );
 }
@@ -309,5 +311,21 @@ function CheckpointBanner({ level }: { level: EnglishLevel }) {
         </Link>
       </div>
     </section>
+  );
+}
+
+/** Entrada al Freakn Lab: práctica libre, aparte de los módulos (sin nota ni avance). */
+function LabEntrada() {
+  return (
+    <Link to="/app/lab" className={cn(cardPlain, "flex items-center gap-4 p-4 no-underline transition-colors hover:bg-brand-cream-soft md:p-5", focusRing)}>
+      <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-brand-ink bg-brand-yellow text-brand-ink">
+        <FlaskConical className="size-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-display text-[17px] font-extrabold uppercase leading-tight text-brand-ink">Practica en Freakn Lab</span>
+        <span className="mt-0.5 block text-sm text-brand-ink/80">Juegos de vocabulario para cuando quieras. Sin nota y sin afectar tu avance.</span>
+      </span>
+      <ArrowRight className="size-4 shrink-0 text-brand-ink" aria-hidden="true" />
+    </Link>
   );
 }

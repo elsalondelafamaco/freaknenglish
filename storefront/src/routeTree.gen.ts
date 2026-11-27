@@ -56,6 +56,7 @@ import { Route as AuthenticatedAdminCartsRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminCalendarRouteImport } from './routes/_authenticated/admin.calendar'
 import { Route as AuthenticatedTeacherStudentsIndexRouteImport } from './routes/_authenticated/teacher.students.index'
 import { Route as AuthenticatedTeacherMaterialIndexRouteImport } from './routes/_authenticated/teacher.material.index'
+import { Route as AuthenticatedTeacherLabIndexRouteImport } from './routes/_authenticated/teacher.lab.index'
 import { Route as AuthenticatedTeacherContentIndexRouteImport } from './routes/_authenticated/teacher.content.index'
 import { Route as AuthenticatedAppReportsIndexRouteImport } from './routes/_authenticated/app.reports.index'
 import { Route as AuthenticatedAppMaterialIndexRouteImport } from './routes/_authenticated/app.material.index'
@@ -65,6 +66,7 @@ import { Route as AuthenticatedAdminUsersIndexRouteImport } from './routes/_auth
 import { Route as AuthenticatedAdminPlansIndexRouteImport } from './routes/_authenticated/admin.plans.index'
 import { Route as AuthenticatedTeacherStudentsStudentIdRouteImport } from './routes/_authenticated/teacher.students.$studentId'
 import { Route as AuthenticatedTeacherMaterialResourceIdRouteImport } from './routes/_authenticated/teacher.material.$resourceId'
+import { Route as AuthenticatedTeacherLabGameIdRouteImport } from './routes/_authenticated/teacher.lab.$gameId'
 import { Route as AuthenticatedTeacherContentModuleIdRouteImport } from './routes/_authenticated/teacher.content.$moduleId'
 import { Route as AuthenticatedAppReportsReportIdRouteImport } from './routes/_authenticated/app.reports.$reportId'
 import { Route as AuthenticatedAppLearningModuleIdRouteImport } from './routes/_authenticated/app.learning.$moduleId'
@@ -333,6 +335,12 @@ const AuthenticatedTeacherMaterialIndexRoute =
     path: '/material/',
     getParentRoute: () => AuthenticatedTeacherRoute,
   } as any)
+const AuthenticatedTeacherLabIndexRoute =
+  AuthenticatedTeacherLabIndexRouteImport.update({
+    id: '/lab/',
+    path: '/lab/',
+    getParentRoute: () => AuthenticatedTeacherRoute,
+  } as any)
 const AuthenticatedTeacherContentIndexRoute =
   AuthenticatedTeacherContentIndexRouteImport.update({
     id: '/content/',
@@ -385,6 +393,12 @@ const AuthenticatedTeacherMaterialResourceIdRoute =
   AuthenticatedTeacherMaterialResourceIdRouteImport.update({
     id: '/material/$resourceId',
     path: '/material/$resourceId',
+    getParentRoute: () => AuthenticatedTeacherRoute,
+  } as any)
+const AuthenticatedTeacherLabGameIdRoute =
+  AuthenticatedTeacherLabGameIdRouteImport.update({
+    id: '/lab/$gameId',
+    path: '/lab/$gameId',
     getParentRoute: () => AuthenticatedTeacherRoute,
   } as any)
 const AuthenticatedTeacherContentModuleIdRoute =
@@ -481,6 +495,7 @@ export interface FileRoutesByFullPath {
   '/app/learning/$moduleId': typeof AuthenticatedAppLearningModuleIdRoute
   '/app/reports/$reportId': typeof AuthenticatedAppReportsReportIdRoute
   '/teacher/content/$moduleId': typeof AuthenticatedTeacherContentModuleIdRoute
+  '/teacher/lab/$gameId': typeof AuthenticatedTeacherLabGameIdRoute
   '/teacher/material/$resourceId': typeof AuthenticatedTeacherMaterialResourceIdRoute
   '/teacher/students/$studentId': typeof AuthenticatedTeacherStudentsStudentIdRoute
   '/admin/plans/': typeof AuthenticatedAdminPlansIndexRoute
@@ -490,6 +505,7 @@ export interface FileRoutesByFullPath {
   '/app/material/': typeof AuthenticatedAppMaterialIndexRoute
   '/app/reports/': typeof AuthenticatedAppReportsIndexRoute
   '/teacher/content/': typeof AuthenticatedTeacherContentIndexRoute
+  '/teacher/lab/': typeof AuthenticatedTeacherLabIndexRoute
   '/teacher/material/': typeof AuthenticatedTeacherMaterialIndexRoute
   '/teacher/students/': typeof AuthenticatedTeacherStudentsIndexRoute
   '/boards/$boardId/pages/$pageId': typeof AuthenticatedBoardsBoardIdPagesPageIdRoute
@@ -541,6 +557,7 @@ export interface FileRoutesByTo {
   '/app/learning/$moduleId': typeof AuthenticatedAppLearningModuleIdRoute
   '/app/reports/$reportId': typeof AuthenticatedAppReportsReportIdRoute
   '/teacher/content/$moduleId': typeof AuthenticatedTeacherContentModuleIdRoute
+  '/teacher/lab/$gameId': typeof AuthenticatedTeacherLabGameIdRoute
   '/teacher/material/$resourceId': typeof AuthenticatedTeacherMaterialResourceIdRoute
   '/teacher/students/$studentId': typeof AuthenticatedTeacherStudentsStudentIdRoute
   '/admin/plans': typeof AuthenticatedAdminPlansIndexRoute
@@ -550,6 +567,7 @@ export interface FileRoutesByTo {
   '/app/material': typeof AuthenticatedAppMaterialIndexRoute
   '/app/reports': typeof AuthenticatedAppReportsIndexRoute
   '/teacher/content': typeof AuthenticatedTeacherContentIndexRoute
+  '/teacher/lab': typeof AuthenticatedTeacherLabIndexRoute
   '/teacher/material': typeof AuthenticatedTeacherMaterialIndexRoute
   '/teacher/students': typeof AuthenticatedTeacherStudentsIndexRoute
   '/boards/$boardId/pages/$pageId': typeof AuthenticatedBoardsBoardIdPagesPageIdRoute
@@ -607,6 +625,7 @@ export interface FileRoutesById {
   '/_authenticated/app/learning/$moduleId': typeof AuthenticatedAppLearningModuleIdRoute
   '/_authenticated/app/reports/$reportId': typeof AuthenticatedAppReportsReportIdRoute
   '/_authenticated/teacher/content/$moduleId': typeof AuthenticatedTeacherContentModuleIdRoute
+  '/_authenticated/teacher/lab/$gameId': typeof AuthenticatedTeacherLabGameIdRoute
   '/_authenticated/teacher/material/$resourceId': typeof AuthenticatedTeacherMaterialResourceIdRoute
   '/_authenticated/teacher/students/$studentId': typeof AuthenticatedTeacherStudentsStudentIdRoute
   '/_authenticated/admin/plans/': typeof AuthenticatedAdminPlansIndexRoute
@@ -616,6 +635,7 @@ export interface FileRoutesById {
   '/_authenticated/app/material/': typeof AuthenticatedAppMaterialIndexRoute
   '/_authenticated/app/reports/': typeof AuthenticatedAppReportsIndexRoute
   '/_authenticated/teacher/content/': typeof AuthenticatedTeacherContentIndexRoute
+  '/_authenticated/teacher/lab/': typeof AuthenticatedTeacherLabIndexRoute
   '/_authenticated/teacher/material/': typeof AuthenticatedTeacherMaterialIndexRoute
   '/_authenticated/teacher/students/': typeof AuthenticatedTeacherStudentsIndexRoute
   '/_authenticated/boards/$boardId/pages/$pageId': typeof AuthenticatedBoardsBoardIdPagesPageIdRoute
@@ -673,6 +693,7 @@ export interface FileRouteTypes {
     | '/app/learning/$moduleId'
     | '/app/reports/$reportId'
     | '/teacher/content/$moduleId'
+    | '/teacher/lab/$gameId'
     | '/teacher/material/$resourceId'
     | '/teacher/students/$studentId'
     | '/admin/plans/'
@@ -682,6 +703,7 @@ export interface FileRouteTypes {
     | '/app/material/'
     | '/app/reports/'
     | '/teacher/content/'
+    | '/teacher/lab/'
     | '/teacher/material/'
     | '/teacher/students/'
     | '/boards/$boardId/pages/$pageId'
@@ -733,6 +755,7 @@ export interface FileRouteTypes {
     | '/app/learning/$moduleId'
     | '/app/reports/$reportId'
     | '/teacher/content/$moduleId'
+    | '/teacher/lab/$gameId'
     | '/teacher/material/$resourceId'
     | '/teacher/students/$studentId'
     | '/admin/plans'
@@ -742,6 +765,7 @@ export interface FileRouteTypes {
     | '/app/material'
     | '/app/reports'
     | '/teacher/content'
+    | '/teacher/lab'
     | '/teacher/material'
     | '/teacher/students'
     | '/boards/$boardId/pages/$pageId'
@@ -798,6 +822,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/learning/$moduleId'
     | '/_authenticated/app/reports/$reportId'
     | '/_authenticated/teacher/content/$moduleId'
+    | '/_authenticated/teacher/lab/$gameId'
     | '/_authenticated/teacher/material/$resourceId'
     | '/_authenticated/teacher/students/$studentId'
     | '/_authenticated/admin/plans/'
@@ -807,6 +832,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/material/'
     | '/_authenticated/app/reports/'
     | '/_authenticated/teacher/content/'
+    | '/_authenticated/teacher/lab/'
     | '/_authenticated/teacher/material/'
     | '/_authenticated/teacher/students/'
     | '/_authenticated/boards/$boardId/pages/$pageId'
@@ -1158,6 +1184,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTeacherMaterialIndexRouteImport
       parentRoute: typeof AuthenticatedTeacherRoute
     }
+    '/_authenticated/teacher/lab/': {
+      id: '/_authenticated/teacher/lab/'
+      path: '/lab'
+      fullPath: '/teacher/lab/'
+      preLoaderRoute: typeof AuthenticatedTeacherLabIndexRouteImport
+      parentRoute: typeof AuthenticatedTeacherRoute
+    }
     '/_authenticated/teacher/content/': {
       id: '/_authenticated/teacher/content/'
       path: '/content'
@@ -1219,6 +1252,13 @@ declare module '@tanstack/react-router' {
       path: '/material/$resourceId'
       fullPath: '/teacher/material/$resourceId'
       preLoaderRoute: typeof AuthenticatedTeacherMaterialResourceIdRouteImport
+      parentRoute: typeof AuthenticatedTeacherRoute
+    }
+    '/_authenticated/teacher/lab/$gameId': {
+      id: '/_authenticated/teacher/lab/$gameId'
+      path: '/lab/$gameId'
+      fullPath: '/teacher/lab/$gameId'
+      preLoaderRoute: typeof AuthenticatedTeacherLabGameIdRouteImport
       parentRoute: typeof AuthenticatedTeacherRoute
     }
     '/_authenticated/teacher/content/$moduleId': {
@@ -1374,9 +1414,11 @@ interface AuthenticatedTeacherRouteChildren {
   AuthenticatedTeacherScheduleRoute: typeof AuthenticatedTeacherScheduleRoute
   AuthenticatedTeacherIndexRoute: typeof AuthenticatedTeacherIndexRoute
   AuthenticatedTeacherContentModuleIdRoute: typeof AuthenticatedTeacherContentModuleIdRoute
+  AuthenticatedTeacherLabGameIdRoute: typeof AuthenticatedTeacherLabGameIdRoute
   AuthenticatedTeacherMaterialResourceIdRoute: typeof AuthenticatedTeacherMaterialResourceIdRoute
   AuthenticatedTeacherStudentsStudentIdRoute: typeof AuthenticatedTeacherStudentsStudentIdRoute
   AuthenticatedTeacherContentIndexRoute: typeof AuthenticatedTeacherContentIndexRoute
+  AuthenticatedTeacherLabIndexRoute: typeof AuthenticatedTeacherLabIndexRoute
   AuthenticatedTeacherMaterialIndexRoute: typeof AuthenticatedTeacherMaterialIndexRoute
   AuthenticatedTeacherStudentsIndexRoute: typeof AuthenticatedTeacherStudentsIndexRoute
 }
@@ -1388,11 +1430,13 @@ const AuthenticatedTeacherRouteChildren: AuthenticatedTeacherRouteChildren = {
   AuthenticatedTeacherIndexRoute: AuthenticatedTeacherIndexRoute,
   AuthenticatedTeacherContentModuleIdRoute:
     AuthenticatedTeacherContentModuleIdRoute,
+  AuthenticatedTeacherLabGameIdRoute: AuthenticatedTeacherLabGameIdRoute,
   AuthenticatedTeacherMaterialResourceIdRoute:
     AuthenticatedTeacherMaterialResourceIdRoute,
   AuthenticatedTeacherStudentsStudentIdRoute:
     AuthenticatedTeacherStudentsStudentIdRoute,
   AuthenticatedTeacherContentIndexRoute: AuthenticatedTeacherContentIndexRoute,
+  AuthenticatedTeacherLabIndexRoute: AuthenticatedTeacherLabIndexRoute,
   AuthenticatedTeacherMaterialIndexRoute:
     AuthenticatedTeacherMaterialIndexRoute,
   AuthenticatedTeacherStudentsIndexRoute:

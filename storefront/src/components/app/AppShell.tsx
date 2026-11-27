@@ -74,6 +74,7 @@ const TEACHER_NAV: readonly NavEntry[] = [
   { to: "/teacher/students", label: "Estudiantes", tKey: "nav.students", icon: Users },
   { to: "/teacher/content", label: "Contenido", tKey: "nav.content", icon: Sparkles },
   { to: "/teacher/material", label: "Material extra", tKey: "nav.material", icon: BookOpen },
+  { to: "/teacher/lab", label: "Freakn Lab", tKey: "nav.lab", icon: FlaskConical },
   { to: "/boards", label: "Boards", tKey: "nav.boards", icon: LayoutGrid },
   { to: "/teacher/availability", label: "Disponibilidad", tKey: "nav.availability", icon: Clock },
 ];
@@ -154,8 +155,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // Detalle de módulo (/app/learning/<id>): el HTML de la lección va a sangre.
   const isLessonViewer = /^\/app\/learning\/[^/]+/.test(pathname);
-  // Juego del Lab (/app/lab/<id>): ocupa toda la pantalla útil, sin barra de abajo.
-  const isLabPlayer = /^\/app\/lab\/[^/]+/.test(pathname);
+  // Juego del Lab (/app/lab/<id> o /teacher/lab/<id>): ocupa toda la pantalla útil, sin barra de abajo.
+  const isLabPlayer = /^\/(app|teacher)\/lab\/[^/]+/.test(pathname);
 
   // El menú del celular se cierra solo al cambiar de pantalla y con Escape.
   useEffect(() => setOpen(false), [pathname]);

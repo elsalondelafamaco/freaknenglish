@@ -8,6 +8,6 @@ export const Route = createFileRoute("/_authenticated/app/lab/")({
 
 function LabIndex() {
   return (
-    <LabLista base="/app/lab" intro="Juegos de vocabulario para practicar cuando quieras. No tienen nota ni cuentan como avance: juega, repite y diviértete." />
+    <LabLista base="/app/lab" intro="Juegos para practicar tu inglés cuando quieras: vocabulario, gramática y listening. No tienen nota ni cuentan como avance: juega, repite y diviértete." />
   );
 }

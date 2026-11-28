@@ -11,7 +11,7 @@ function TeacherLabIndex() {
   return (
     <LabLista
       base="/teacher/lab"
-      intro="Los mismos juegos de vocabulario que ven tus estudiantes. Ábrelos para resolver sus dudas o úsalos en clase cuando quieras."
+      intro="Los mismos juegos de vocabulario, gramática y listening que ven tus estudiantes. Ábrelos para resolver sus dudas o úsalos en clase cuando quieras."
     />
   );
 }

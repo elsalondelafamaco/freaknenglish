@@ -101,6 +101,23 @@ export function rastrear(evento: string, datos?: Record<string, unknown>, eventI
   window.fbq!("track", evento, datos ?? {}, eventId ? { eventID: eventId } : undefined);
 }
 
+/**
+ * Un evento propio (no estándar de Meta). `fbq` los manda con `trackCustom`; con
+ * `track` un nombre que no es estándar llega marcado como error.
+ */
+function rastrearPersonalizado(evento: string, datos?: Record<string, unknown>, eventId?: string): void {
+  if (!puedeRastrear()) return;
+  cargar();
+  window.fbq!("trackCustom", evento, datos ?? {}, eventId ? { eventID: eventId } : undefined);
+}
+
+/**
+ * Las renovaciones no son `Purchase`: las campañas optimizan por ese evento y una
+ * renovación es un alumno que ya existe. Mismo nombre que usa el servidor
+ * (backend/src/modules/meta/meta-capi.service.ts) para que Meta junte las dos.
+ */
+const EVENTO_RENOVACION = "Renovacion";
+
 /** Una visita a página. La llama el cambio de ruta, no cada componente. */
 export function rastrearPagina(pathname: string): void {
   if (!puedeRastrear(pathname)) return;
@@ -184,6 +201,8 @@ export function rastrearCompra(compra: {
   amountInCents: number | null;
   currency: string | null;
   esRenovacion: boolean;
+  /** Ya tenía un pago aprobado antes (lo dice el servidor). */
+  yaEraCliente?: boolean;
 }): void {
   if (!puedeRastrear()) return;
   const clave = `freakn.compraReportada.${compra.reference}`;
@@ -193,8 +212,11 @@ export function rastrearCompra(compra: {
   } catch {
     /* sin sessionStorage: se manda igual, Meta la deduplica por el id */
   }
-  rastrear(
-    "Purchase",
+  // El plan nuevo es la compra; la renovación va con su propio evento.
+  const enviar = compra.esRenovacion || compra.yaEraCliente
+    ? (datos: Record<string, unknown>, id: string) => rastrearPersonalizado(EVENTO_RENOVACION, datos, id)
+    : (datos: Record<string, unknown>, id: string) => rastrear("Purchase", datos, id);
+  enviar(
     {
       content_type: "product",
       content_ids: compra.planId ? [compra.planId] : [],

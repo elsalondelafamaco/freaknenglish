@@ -172,8 +172,17 @@ export class CheckoutController {
         amountInCents: null,
         currency: null,
         esRenovacion: false,
+        yaEraCliente: false,
       }
     }
+    // Mismo criterio que el servidor al reportar a Meta: si ya tenía otro pago
+    // aprobado, el píxel la manda como renovación y no como compra.
+    const yaEraCliente =
+      intent.status === 'APPROVED' && !!intent.userId
+        ? (await this.prisma.paymentIntent.count({
+            where: { userId: intent.userId, status: 'APPROVED' as any, id: { not: intent.id } },
+          })) > 0
+        : false
     return {
       reference: intent.reference,
       status: intent.status,
@@ -186,6 +195,7 @@ export class CheckoutController {
       amountInCents: intent.amountInCents,
       currency: intent.currency,
       esRenovacion: intent.esRenovacion,
+      yaEraCliente,
     }
   }
 }

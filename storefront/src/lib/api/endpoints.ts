@@ -415,6 +415,7 @@ export const checkoutApi = {
       amountInCents: number | null;
       currency: string | null;
       esRenovacion: boolean;
+      yaEraCliente?: boolean;
     }>("/checkout/status", params),
 };
 

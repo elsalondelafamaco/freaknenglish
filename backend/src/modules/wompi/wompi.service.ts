@@ -339,7 +339,14 @@ export class WompiService {
       // `paymentEvent` único, para que salga UNA vez por pago aunque el webhook
       // y la página de retorno lleguen los dos. No se espera: Meta no puede
       // demorar ni romper la activación.
-      void this.meta.reportarCompra({ ...intent, userId, approvedAt: new Date() })
+      void (async () => {
+        // ¿Ya había pagado antes? Entonces es un alumno que vuelve, no una venta
+        // nueva: a Meta va como renovación y no como `Purchase` (ver meta-capi).
+        const pagosPrevios = await this.prisma.paymentIntent
+          .count({ where: { userId, status: 'APPROVED' as any, id: { not: intent.id } } })
+          .catch(() => 0)
+        await this.meta.reportarCompra({ ...intent, userId, approvedAt: new Date(), yaEraCliente: pagosPrevios > 0 })
+      })()
       // Materializa el horario comprado: reserva→active / renovación / fallback / manual.
       try {
         await this.scheduling.materializePurchase(userId, {

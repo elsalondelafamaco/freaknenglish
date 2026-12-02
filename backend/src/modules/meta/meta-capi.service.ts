@@ -13,6 +13,12 @@ export type CompraParaMeta = {
   amountInCents: number
   currency: string
   esRenovacion: boolean
+  /**
+   * Ya tenía un pago aprobado antes de este. Cubre lo que `esRenovacion` no:
+   * el alumno que vuelve con otro plan (de 3 a 5 días) no es renovación para el
+   * horario, pero tampoco es un cliente que trajo un anuncio.
+   */
+  yaEraCliente?: boolean
   customerEmail: string
   customerPhone?: string | null
   userId?: string | null
@@ -23,6 +29,18 @@ export type CompraParaMeta = {
   eventSourceUrl?: string | null
   approvedAt?: Date | null
 }
+
+/**
+ * Nombre del evento según el tipo de pago. Solo el plan nuevo es `Purchase`: es
+ * el evento por el que optimizan las campañas, y una renovación es un alumno que
+ * ya existe, no alguien que trajo un anuncio. Si las renovaciones salieran como
+ * `Purchase`, Meta aprendería a buscar gente que ya es cliente. Van aparte, con
+ * su propio nombre, para seguir viéndolas en Events Manager sin mezclarlas.
+ * Tiene que coincidir con el que manda el píxel (storefront/src/lib/meta-pixel.ts)
+ * para que Meta junte las dos copias de la misma renovación.
+ */
+export const EVENTO_RENOVACION = 'Renovacion'
+export const nombreDelEvento = (yaEraCliente: boolean) => (yaEraCliente ? EVENTO_RENOVACION : 'Purchase')
 
 const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex')
 
@@ -59,7 +77,7 @@ export function armarEventoDeCompra(c: CompraParaMeta) {
     ...(c.fbc ? { fbc: c.fbc } : {}),
   }
   return {
-    event_name: 'Purchase',
+    event_name: nombreDelEvento(c.esRenovacion || !!c.yaEraCliente),
     event_time: Math.floor((c.approvedAt ?? new Date()).getTime() / 1000),
     // El mismo id que manda el píxel del navegador al volver de Wompi: así Meta
     // cuenta UNA compra aunque le llegue por los dos lados.

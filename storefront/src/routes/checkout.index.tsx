@@ -21,7 +21,7 @@ export const Route = createFileRoute("/checkout/")({
 const copFmt = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 
 function CheckoutSelect() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const q = useQuery({ queryKey: ["plans"], queryFn: () => plansApi.list() });
   const subQ = useQuery({
     queryKey: ["me", "subscription"],
@@ -30,14 +30,14 @@ function CheckoutSelect() {
   });
   const sub = subQ.data as any;
   const end = sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null;
-  const daysLeft = end ? Math.ceil((end.getTime() - Date.now()) / 86400000) : null;
-  const activeFar = sub?.status === "active" && daysLeft != null && daysLeft > 5;
   const { esRenovacion, cargando: cargandoRenovacion } = useRenovacion();
   const { promos } = usePromos();
   // Plan marcado (null = el de por defecto, ver abajo). Va con los demás hooks,
   // antes de los `return` tempranos.
   const [elegidoId, setElegidoId] = useState<string | null>(null);
-  const renewalWindow = sub?.status === "active" && daysLeft != null && daysLeft <= 5;
+  // Con el plan vigente se puede pagar cuando quiera (muchos pagan cuando cobran,
+  // el 1–3 o el 15–18): el mes nuevo se suma al final del actual.
+  const renovacionAnticipada = sub?.status === "active" && !!end && end.getTime() > Date.now();
 
   // Vio los planes. Va antes de los `return` tempranos: un hook no puede
   // depender de por cuál de ellos salga la página.
@@ -48,40 +48,9 @@ function CheckoutSelect() {
       content_ids: (q.data?.plans ?? []).map((p: any) => p.id),
       content_category: "planes",
     }),
-    !!q.data && !activeFar,
+    !!q.data,
   );
 
-  if (activeFar) {
-    return (
-      <main className="min-h-screen bg-brand-cream px-5 py-16">
-        <div className="mx-auto max-w-lg">
-          <Link to="/" aria-label="Inicio"><Logo className="h-8 w-auto" /></Link>
-          <div className="shadow-hard mt-8 border-2 border-brand-ink bg-white p-8 text-center">
-            <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-brand-success/10 text-2xl">✅</div>
-            <h1 className="mt-4 font-display text-2xl font-extrabold uppercase text-brand-ink">Ya tienes un plan activo</h1>
-            <p className="mt-2 text-sm text-brand-ink/80">
-              Tu suscripción está vigente hasta el {end!.toLocaleDateString("es-CO", { day: "2-digit", month: "long" })}.
-              Podrás renovar cuando falten 5 días o menos.
-            </p>
-            <Link to="/app" className={`${btnPrimary} mt-6 sm:w-auto sm:px-7`}>
-              Ir a mi portal
-            </Link>
-            <p className="mt-4 text-xs text-brand-ink/70">
-              ¿Quieres comprar un plan para otra persona?{" "}
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className="font-semibold text-brand-ink underline hover:text-brand-ink-soft"
-              >
-                Cierra sesión
-              </button>{" "}
-              y hazlo con otra cuenta.
-            </p>
-          </div>
-        </div>
-      </main>
-    );
-  }
   const trm = q.data?.trm?.valueCop ?? 0;
   const plans = (q.data?.plans ?? []).filter((p: any) => p.isActive !== false);
   // Con tres o más planes arranca marcado el del medio (la intensidad que
@@ -109,7 +78,7 @@ function CheckoutSelect() {
           <Logo className="h-8 w-auto" />
         </Link>
 
-        {renewalWindow ? (
+        {renovacionAnticipada ? (
           <div className="mt-4 border-2 border-brand-ink bg-brand-yellow-soft px-4 py-3 text-sm text-brand-ink">
             <strong>Renovación anticipada:</strong> tu nuevo mes empieza cuando termine el actual
             ({end!.toLocaleDateString("es-CO", { day: "2-digit", month: "long" })}) — conservas tu horario y profesor.

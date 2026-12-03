@@ -198,12 +198,12 @@ function SettingsPage() {
   }
 
   const end = sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null;
-  const daysLeft = end ? Math.ceil((end.getTime() - Date.now()) / 86400000) : null;
   const estado = ESTADO_SUB[sub?.status] ?? { label: sub?.status ?? "—", attention: false };
-  // Mismo criterio que el checkout: con el plan vigente solo se renueva en los
-  // últimos 5 días; vencido o cancelado, siempre. En proceso, todavía no.
-  const puedeRenovar =
-    !!sub && sub.status !== "pending" && (sub.status !== "active" || (daysLeft != null && daysLeft <= 5));
+  // Mismo criterio que el checkout: se puede renovar en cualquier momento (los
+  // días pagados se suman al final del ciclo actual). Muchos estudiantes pagan
+  // cuando cobran (1–3 o 15–18), aunque les falte más de una semana. Solo se
+  // espera mientras hay un pago en proceso.
+  const puedeRenovar = !!sub && sub.status !== "pending";
   const nombre = user.fullName.split(" ")[0];
 
   return (
@@ -242,10 +242,8 @@ function SettingsPage() {
               <a href="/checkout" className={btnPrimaryAuto}>
                 Renovar mi plan
               </a>
-            ) : sub.status === "pending" ? (
-              <p className="text-sm font-semibold text-brand-ink/80">Tu pago está en proceso. Te avisamos apenas se confirme.</p>
             ) : (
-              <p className="text-sm text-brand-ink/80">Podrás renovar cuando falten 5 días o menos para que termine.</p>
+              <p className="text-sm font-semibold text-brand-ink/80">Tu pago está en proceso. Te avisamos apenas se confirme.</p>
             )}
             <a
               href={supportWhatsAppUrl("Hola, quiero congelar o cambiar mi plan de FreaknEnglish.")}

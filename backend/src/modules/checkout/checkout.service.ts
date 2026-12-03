@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
+import { Injectable, NotFoundException } from '@nestjs/common'
 import * as crypto from 'crypto'
 import * as argon2 from 'argon2'
 import { PrismaService } from '../../prisma/prisma.service'
@@ -59,23 +59,16 @@ export class CheckoutService {
     const listaCop = precioListaCop(plan, trmCop)
     const currency = 'COP'
 
-    // ¿Comprador con suscripción activa? Solo se permite renovación anticipada
-    // (últimos 5 días del período) — el nuevo mes se CONCATENA al actual.
+    // ¿Comprador con suscripción activa? Puede renovar cuando quiera: el mes
+    // nuevo se CONCATENA al final del actual (`activateForUser`), así que pagar
+    // antes no le quita días. Antes solo se permitía en los últimos 5 días, y
+    // dejaba sin poder pagar a quien cobra el 1–3 o el 15–18.
     const buyer = input.userId
       ? await this.prisma.user.findUnique({ where: { id: input.userId }, include: { subscription: true } })
       : await this.prisma.user.findFirst({
           where: { email: input.customerEmail.trim().toLowerCase() },
           include: { subscription: true },
         })
-    const sub = buyer?.subscription
-    if (sub?.status === 'active' && sub.currentPeriodEnd) {
-      const msLeft = sub.currentPeriodEnd.getTime() - Date.now()
-      if (msLeft > 5 * 24 * 60 * 60 * 1000) {
-        throw new BadRequestException(
-          'Ya tienes un plan activo. Podrás renovar cuando falten 5 días o menos para el vencimiento.',
-        )
-      }
-    }
 
     // ¿Es una renovación? Se decide AQUÍ y con el estado del servidor, nunca con
     // lo que mande el navegador: fue justo el horario enviado desde el cliente

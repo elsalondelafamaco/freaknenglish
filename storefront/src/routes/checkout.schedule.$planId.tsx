@@ -5,7 +5,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { Logo } from "@/components/site/Logo";
-import { ActivePlanScreen, useActivePlanGate } from "@/components/site/ActivePlanGate";
 import { plansApi, scheduleApi, type SlotRef } from "@/lib/api/endpoints";
 import { SchedulePickerSteps } from "@/components/schedule/SchedulePickerSteps";
 import { btnPrimary, focusRing, linkPlain } from "@/components/site/AuthShell";
@@ -63,7 +62,6 @@ function SchedulePicker() {
   const [selected, setSelected] = useState<SlotRef[]>(() => decodeSlots(search.slots));
   const [confirmando, setConfirmando] = useState(false);
   const preloaded = useRef(false);
-  const gate = useActivePlanGate();
 
   // Quitar los enlaces al selector no basta mientras la ruta siga accesible:
   // se llega por marcador, por el botón de atrás y por los correos viejos de
@@ -135,12 +133,8 @@ function SchedulePicker() {
       value: plan ? (promoAplicada ? promoAplicada.precio.finalCop : copAcobrar(plan, trmPlan)) : undefined,
       currency: "COP",
     }),
-    !!plan && !gate.blocked && !cargandoRenovacion && !esRenovacion && promosCargadas,
+    !!plan && !cargandoRenovacion && !esRenovacion && promosCargadas,
   );
-
-  // Plan activo lejos de renovación: no puede comprar otro plan — se avisa
-  // desde el inicio y se sugiere cerrar sesión.
-  if (gate.blocked) return <ActivePlanScreen end={gate.end} />;
 
   if (configQ.isLoading || plansQ.isLoading) {
     return (

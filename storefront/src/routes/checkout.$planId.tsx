@@ -5,7 +5,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ShieldCheck, LogOut, UserCog, Loader2 } from "lucide-react";
 import { Logo } from "@/components/site/Logo";
 import { Field, inputClass, ErrorBox, btnPrimary, focusRing, linkPlain } from "@/components/site/AuthShell";
-import { ActivePlanScreen, useActivePlanGate } from "@/components/site/ActivePlanGate";
 import { LegalLinks } from "@/components/site/LegalLinks";
 import { PhoneInput, validatePhone } from "@/components/app/PhoneInput";
 import { checkoutApi, plansApi, scheduleApi, type InfoDePago, type SlotRef } from "@/lib/api/endpoints";
@@ -132,7 +131,6 @@ function CheckoutPage() {
 
   const loggedIn = !!user;
   const zonaNavegador = useZonaDelNavegador();
-  const gate = useActivePlanGate();
   const [form, setForm] = useState({ fullName: "", email: "", document: "", phone: "" });
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
@@ -165,11 +163,8 @@ function CheckoutPage() {
       currency: "COP",
       content_category: esRenovacion ? "renovacion" : "plan_nuevo",
     }),
-    !!plan && !gate.blocked && !cargandoRenovacion && promosCargadas && (esRenovacion || selSlots.length > 0),
+    !!plan && !cargandoRenovacion && promosCargadas && (esRenovacion || selSlots.length > 0),
   );
-
-  // Plan activo lejos de renovación: no puede pagar otro plan.
-  if (gate.blocked) return <ActivePlanScreen end={gate.end} />;
 
   if (plansQ.isLoading) {
     return (

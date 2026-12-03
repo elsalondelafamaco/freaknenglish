@@ -159,7 +159,23 @@ function DashboardPage() {
       <PageHeader eyebrowText={planEyebrow || undefined} title={`Hola, ${firstName}`} highlight={firstName} />
 
       {/* Avisos: amarillo = atención. Van antes de la clase solo si piden algo. */}
-      {daysLeeftOk(daysLeft) ? (
+      {daysLeeftOk(daysLeft) && sub?.autoDebit && (sub.autoDebitFailures ?? 0) < 3 ? (
+        // Con débito automático sano no hay nada que hacer: aviso tranquilo, sin amarillo.
+        <section aria-label="Tu plan se renueva solo" className={cn(cardPlain, "p-5 md:p-6")}>
+          <div className="text-[15px] font-bold text-brand-ink">
+            Tu plan se renueva automáticamente el{" "}
+            {end ? end.toLocaleDateString("es-CO", { day: "2-digit", month: "long" }) : "pronto"} con tu tarjeta{" "}
+            {[sub.cardBrand, sub.cardLast4 ? `•••• ${sub.cardLast4}` : null].filter(Boolean).join(" ")}
+          </div>
+          <p className="mt-1 text-sm text-brand-ink/80">
+            No tienes que hacer nada. Si prefieres desactivarlo, entra a{" "}
+            <a href="/app/settings" className={cn("font-bold underline underline-offset-2", focusRing)}>
+              Tu plan
+            </a>
+            .
+          </p>
+        </section>
+      ) : daysLeeftOk(daysLeft) ? (
         <section aria-label="Tu plan vence pronto" className={cn(cardPlain, "bg-brand-yellow-soft p-5 md:p-6")}>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">

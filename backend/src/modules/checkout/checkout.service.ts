@@ -9,6 +9,7 @@ import { esZonaValida } from '../../common/zona-horaria'
 import { configuracionDirecta } from '../wompi/wompi-api'
 import { PromotionsService } from '../promotions/promotions.service'
 import { Atribucion, precioListaCop } from '../promotions/promo-precio'
+import { esRenovacionDe } from './precio-renovacion'
 
 @Injectable()
 export class CheckoutService {
@@ -89,8 +90,7 @@ export class CheckoutService {
     // la semana pagando 5. Ahí sí toca elegir las horas nuevas, y ahora el
     // selector ya le habla en su hora, que era lo que fallaba.
     const propias = buyer?.id ? await this.slots.slotsOfStudent(buyer.id) : []
-    const esRenovacion =
-      !!buyer?.assignedTeacherId && propias.length > 0 && propias.length === plan.daysPerWeek
+    const esRenovacion = esRenovacionDe(buyer, propias.length, plan.daysPerWeek)
 
     // Promoción: se decide en el servidor con el estado real (renovación o no) y
     // la atribución que mandó el navegador; del cliente nunca se acepta un monto.

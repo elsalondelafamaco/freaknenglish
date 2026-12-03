@@ -8,6 +8,10 @@ import { SchedulingService } from '../scheduling/scheduling.service'
 import { SlotsService } from '../scheduling/slots.service'
 import { AdminService } from '../admin/admin.service'
 import { WompiService } from '../wompi/wompi.service'
+import { ExchangeService } from '../exchange/exchange.service'
+import { precioDeListaCop } from '../checkout/precio-renovacion'
+import { CobroAutomaticoService } from '../wompi/cobro-automatico.service'
+import { MAX_FALLOS_DEBITO } from '../wompi/debito-automatico.service'
 
 /**
  * Runs the actual automation logic. Triggered by the repeating jobs in
@@ -24,6 +28,8 @@ export class AutomationsProcessor extends WorkerHost {
     private slots: SlotsService,
     private admin: AdminService,
     private wompi: WompiService,
+    private cobroAutomatico: CobroAutomaticoService,
+    private exchange: ExchangeService,
   ) {
     super()
   }
@@ -139,13 +145,37 @@ export class AutomationsProcessor extends WorkerHost {
     }
   }
 
+  /** Monto aproximado del próximo cobro para el aviso ("$129.000 COP"), con la TRM de hoy. */
+  private async montoDelCobro(plan: { priceCop: number; priceUsd: number | null } | null): Promise<string> {
+    if (!plan) return ''
+    try {
+      const cop = await precioDeListaCop(this.exchange, plan)
+      return `$${cop.toLocaleString('es-CO')} COP`
+    } catch {
+      return `$${plan.priceCop.toLocaleString('es-CO')} COP`
+    }
+  }
+
   private async tickDaily() {
     const now = new Date()
 
-    // Expira automáticamente las suscripciones cuyo período ya venció
-    // (billing recurrente no implementado): status active -> expired.
+    // Débito automático: se cobra ANTES de vencer planes, para que quien paga
+    // con tarjeta no pase por "venció" ni reciba ese correo. Si falla, el resto
+    // del tick sigue igual.
+    await this.cobroAutomatico
+      .cobrarDebitosAutomaticos()
+      .catch((e) => this.log.error(`[debito] ${(e as Error).message}`))
+
+    // Expira automáticamente las suscripciones cuyo período ya venció: status
+    // active -> expired. Se salta a quien tiene un cobro automático en vuelo
+    // (Wompi aún no lo resolvió): si se aprueba, el plan se extiende; si no, la
+    // conciliación o el webhook lo marcan y el tick de mañana lo vence.
     const toExpire = await this.prisma.subscription.findMany({
-      where: { status: 'active' as any, currentPeriodEnd: { lt: now } },
+      where: {
+        status: 'active' as any,
+        currentPeriodEnd: { lt: now },
+        user: { paymentIntents: { none: { esCobroAutomatico: true, status: 'PENDING' } } },
+      },
       include: { user: { select: { id: true, email: true, fullName: true } } },
     })
     if (toExpire.length > 0) {
@@ -231,6 +261,9 @@ export class AutomationsProcessor extends WorkerHost {
       where: {
         status: 'active',
         currentPeriodEnd: { gte: new Date(in5d.getTime() - 24 * 60 * 60 * 1000), lte: in5d },
+        // Con débito automático sano no hay que "renovar": el aviso es el de
+        // cobro (abajo). Si ya falló 3 veces sí necesita el recordatorio.
+        NOT: { autoDebit: true, autoDebitFailures: { lt: MAX_FALLOS_DEBITO } },
       },
       include: { user: true, plan: true },
     })
@@ -251,6 +284,48 @@ export class AutomationsProcessor extends WorkerHost {
         body: 'Renueva ahora y tu nuevo mes se suma al actual.',
         linkUrl: '/checkout',
       })
+    }
+
+    // Aviso previo al débito automático: 2-3 días antes del cobro, una vez por
+    // ciclo (la clave lleva la fecha de vencimiento).
+    const en2d = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000)
+    const en3d = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000)
+    const conDebito = await this.prisma.subscription.findMany({
+      where: {
+        status: 'active',
+        autoDebit: true,
+        wompiPaymentSourceId: { not: null },
+        autoDebitFailures: { lt: MAX_FALLOS_DEBITO },
+        currentPeriodEnd: { gte: en2d, lte: en3d },
+      },
+      include: { user: true, plan: true },
+    })
+    for (const s of conDebito) {
+      if (!s.currentPeriodEnd) continue
+      const zona = s.user.timezone ?? 'America/Bogota'
+      const fecha = s.currentPeriodEnd.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', timeZone: zona })
+      const monto = await this.montoDelCobro(s.plan)
+      await this.notifications
+        .enqueue({
+          userId: s.userId,
+          toEmail: s.user.email,
+          template: 'renewal_3d',
+          subject: 'Te cobraremos tu plan en unos días',
+          dedupeKey: `debito-aviso:${s.id}:${s.currentPeriodEnd.toISOString().slice(0, 10)}`,
+          vars: {
+            fullName: s.user.fullName?.split(' ')[0] ?? null,
+            planName: s.plan?.name ?? null,
+            amount: monto,
+            cardBrand: s.cardBrand ?? 'tu tarjeta',
+            cardLast4: s.cardLast4 ?? '',
+            chargeDate: fecha,
+          },
+          type: 'payment',
+          title: 'Te cobraremos tu plan pronto',
+          body: `Cobraremos ${monto} a tu tarjeta ${s.cardBrand ?? ''} •••• ${s.cardLast4 ?? ''} el ${fecha}. Puedes desactivarlo en Tu plan.`,
+          linkUrl: '/app/settings',
+        })
+        .catch((e) => this.log.error(`[debito] aviso previo ${s.id}: ${(e as Error).message}`))
     }
 
     // NPS: alineado con la regla de producto — solo entre la penúltima y la

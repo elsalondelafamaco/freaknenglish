@@ -67,12 +67,28 @@ export function celularColombiano(s?: string | null): string | null {
 
 export class ErrorDeTarjeta extends Error {}
 
+export type TarjetaTokenizada = { token: string; marca: string | null; ultimos4: string | null };
+
 /** Token de la tarjeta, pedido directo a Wompi con la llave pública. */
 export async function tokenizarTarjeta(
   apiUrl: string,
   llavePublica: string,
   t: { numero: string; cvc: string; mes: string; anio: string; titular: string },
 ): Promise<string> {
+  return (await tokenizarTarjetaConDatos(apiUrl, llavePublica, t)).token;
+}
+
+/**
+ * Igual que `tokenizarTarjeta`, y además la marca y los últimos 4 que Wompi
+ * devuelve junto al token (`brand`, `last_four`): es lo que se muestra del
+ * débito automático. Un token se usa UNA vez, así que el débito automático
+ * tokeniza dos veces la misma tarjeta.
+ */
+export async function tokenizarTarjetaConDatos(
+  apiUrl: string,
+  llavePublica: string,
+  t: { numero: string; cvc: string; mes: string; anio: string; titular: string },
+): Promise<TarjetaTokenizada> {
   let res: Response;
   try {
     res = await fetch(`${apiUrl}/tokens/cards`, {
@@ -91,7 +107,12 @@ export async function tokenizarTarjeta(
   }
   const json = await res.json().catch(() => ({}));
   const token = json?.data?.id;
-  if (res.ok && typeof token === "string") return token;
+  if (res.ok && typeof token === "string") {
+    const marca = typeof json?.data?.brand === "string" ? json.data.brand : null;
+    // Si Wompi no manda `last_four`, se toman del propio número que escribió.
+    const ultimos4 = typeof json?.data?.last_four === "string" ? json.data.last_four : soloDigitos(t.numero).slice(-4);
+    return { token, marca, ultimos4 };
+  }
   const campos: Record<string, string[]> = json?.error?.messages ?? {};
   if (campos.number) throw new ErrorDeTarjeta("Revisa el número de la tarjeta.");
   if (campos.cvc) throw new ErrorDeTarjeta("Revisa el código de seguridad (CVC).");

@@ -74,6 +74,14 @@ export interface Subscription {
   /** El profesor conserva la hora reservada mientras dura el congelamiento. */
   pauseKeepSlot?: boolean;
   pauseReason?: string | null;
+  /** Débito automático con la tarjeta del estudiante (lo pidió al pagar). */
+  autoDebit?: boolean;
+  cardBrand?: string | null;
+  cardLast4?: string | null;
+  /** Rechazos seguidos del cobro automático (a los 3 se deja de intentar). */
+  autoDebitFailures?: number;
+  /** Cuándo se reintenta el cobro tras un rechazo; null si no hay reintento. */
+  nextChargeAttemptAt?: string | null;
 }
 
 export interface Session {

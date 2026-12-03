@@ -207,6 +207,17 @@ model Subscription {
   pauseKeepSlot     Boolean            @default(true) @map("pause_keep_slot")
   pauseReason       String?            @map("pause_reason")
   wompiCustomerId   String?            @map("wompi_customer_id")
+  // Débito automático: fuente de pago de Wompi creada con la tarjeta del
+  // estudiante (solo si lo pidió al pagar). Se guarda marca y últimos 4 para
+  // mostrarlos; el número de la tarjeta nunca pasa por aquí. `autoDebitFailures`
+  // cuenta los rechazos seguidos del cobro automático y `nextChargeAttemptAt`
+  // es cuándo se reintenta (null = no hay reintento programado).
+  autoDebit           Boolean          @default(false) @map("auto_debit")
+  wompiPaymentSourceId Int?            @map("wompi_payment_source_id")
+  cardBrand           String?          @map("card_brand")
+  cardLast4           String?          @map("card_last4")
+  autoDebitFailures   Int              @default(0) @map("auto_debit_failures")
+  nextChargeAttemptAt DateTime?        @map("next_charge_attempt_at")
   createdAt         DateTime           @default(now()) @map("created_at")
   updatedAt         DateTime           @updatedAt @map("updated_at")
 
@@ -275,6 +286,15 @@ model PaymentIntent {
   discountInCents   Int?    @map("discount_in_cents")
   /// Con qué enlace llegó quien compró (promo y utm_*), para medir campañas.
   atribucion        Json?
+  /// Débito automático. Si quien pagó con tarjeta lo pidió, aquí queda la
+  /// fuente de pago de Wompi creada con una segunda tokenización; solo se
+  /// vuelve la de la suscripción cuando ESTE pago se aprueba. `esCobroAutomatico`
+  /// marca los intentos que crea el sistema (sin persona delante) al cobrar la
+  /// renovación contra esa fuente.
+  wompiPaymentSourceId Int?     @map("wompi_payment_source_id")
+  cardBrand            String?  @map("card_brand")
+  cardLast4            String?  @map("card_last4")
+  esCobroAutomatico    Boolean  @default(false) @map("es_cobro_automatico")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 

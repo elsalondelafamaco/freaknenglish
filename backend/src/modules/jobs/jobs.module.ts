@@ -7,6 +7,7 @@ import { NotificationsModule } from '../notifications/notifications.module'
 import { SchedulingModule } from '../scheduling/scheduling.module'
 import { AdminModule } from '../admin/admin.module'
 import { WompiModule } from '../wompi/wompi.module'
+import { ExchangeModule } from '../exchange/exchange.module'
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { WompiModule } from '../wompi/wompi.module'
     SchedulingModule,
     AdminModule,
     WompiModule,
+    ExchangeModule,
   ],
   providers: [AutomationsProcessor, AutomationsService],
   exports: [AutomationsService],

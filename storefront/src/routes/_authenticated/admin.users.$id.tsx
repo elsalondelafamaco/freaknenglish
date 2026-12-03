@@ -569,6 +569,7 @@ function AdminUserDetail() {
                   )}
                 </Row>
                 <Row k="Ref. Wompi">{sub.wompiReference ?? "—"}</Row>
+                <Row k="Débito automático">{textoDebito(sub)}</Row>
               </dl>
             ) : (
               <p className="text-sm text-brand-ink/70">
@@ -1739,7 +1740,24 @@ function adaptAdminSubscription(s: any): Subscription | null {
     pausedUntil: s.pausedUntil ?? null,
     pauseKeepSlot: s.pauseKeepSlot ?? true,
     pauseReason: s.pauseReason ?? null,
+    autoDebit: s.autoDebit ?? false,
+    cardBrand: s.cardBrand ?? null,
+    cardLast4: s.cardLast4 ?? null,
+    autoDebitFailures: s.autoDebitFailures ?? 0,
+    nextChargeAttemptAt: s.nextChargeAttemptAt ?? null,
   };
+}
+
+/** "activo (Visa •••• 4242)", "inactivo" o "falló 2 veces, próximo intento 5 de diciembre". */
+function textoDebito(sub: Subscription): string {
+  if (!sub.autoDebit) return "inactivo";
+  const tarjeta = [sub.cardBrand, sub.cardLast4 ? `•••• ${sub.cardLast4}` : null].filter(Boolean).join(" ");
+  const fallos = sub.autoDebitFailures ?? 0;
+  if (fallos === 0) return `activo${tarjeta ? ` (${tarjeta})` : ""}`;
+  const proximo = sub.nextChargeAttemptAt
+    ? `próximo intento ${new Date(sub.nextChargeAttemptAt).toLocaleDateString("es-CO", { day: "numeric", month: "long", timeZone: "UTC" })}`
+    : "sin más intentos";
+  return `falló ${fallos} ${fallos === 1 ? "vez" : "veces"}, ${proximo}`;
 }
 
 function adaptAdminClass(c: any): ClassSession {

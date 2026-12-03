@@ -353,6 +353,11 @@ export type DatosDePago = {
   tipoPersona?: 0 | 1;
   tipoDocumento?: string;
   documento?: string;
+  /** Débito automático (solo tarjeta): `tokenFuente` es una segunda tokenización de la misma tarjeta. */
+  debitoAutomatico?: boolean;
+  tokenFuente?: string;
+  cardBrand?: string;
+  cardLast4?: string;
 };
 
 export type EstadoDePago = {
@@ -374,6 +379,10 @@ export type EstadoDePago = {
   esRenovacion: boolean;
   /** El cobro pedido no se creó porque ya había uno en curso: se retoma ese. */
   reanudado?: boolean;
+  /** Hay fuente de pago en el intento: el débito se activa al aprobarse el pago. */
+  debitoAutomatico?: { cardBrand: string | null; cardLast4: string | null } | null;
+  /** Se pidió el débito automático pero no se pudo crear; el pago sigue normal. */
+  debitoAutomaticoFallo?: boolean;
 };
 
 export const checkoutApi = {
@@ -431,6 +440,8 @@ export const subscriptionsApi = {
     ),
   cancel: () => apiPost<Subscription>("/subscriptions/cancel"),
   resume: () => apiPost<Subscription>("/subscriptions/resume"),
+  /** Anula la tarjeta guardada y apaga el cobro automático. */
+  desactivarDebito: () => apiPost<Subscription>("/subscriptions/debito-automatico/desactivar"),
 };
 
 // ─── Classes ───────────────────────────────────────────────────────────

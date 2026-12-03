@@ -9,6 +9,7 @@ import { SlotsService } from '../scheduling/slots.service'
 import { MetaCapiService } from '../meta/meta-capi.service'
 import { env } from '../../config/env'
 import { WompiApi, TransaccionWompi } from './wompi-api'
+import { DebitoAutomaticoService } from './debito-automatico.service'
 
 /**
  * Referencia del INTENTO a partir de la del cobro. El cobro directo manda una
@@ -47,6 +48,7 @@ export class WompiService {
     private slots: SlotsService,
     private meta: MetaCapiService,
     private api: WompiApi,
+    private debito: DebitoAutomaticoService,
   ) {}
 
   /**
@@ -298,6 +300,17 @@ export class WompiService {
       )
     }
 
+    // Débito automático ante un pago que NO salió. Va aquí, pasada la guarda del
+    // `paymentEvent` único, para contar UN fallo por evento aunque lleguen el
+    // webhook, la consulta y la conciliación. Un fallo aquí no puede romper la
+    // finalización del pago.
+    if (['DECLINED', 'VOIDED', 'ERROR'].includes(tx.status)) {
+      const manejar = intent.esCobroAutomatico
+        ? this.debito.alFallarCobroAutomatico(intent)
+        : this.debito.alRechazarPagoManual(intent)
+      await manejar.catch((e) => this.log.error(`[finalize] débito automático tras ${tx.status}: ${(e as Error).message}`))
+    }
+
     if (tx.status === 'APPROVED') {
       let userId = intent.userId
       if (!userId) {
@@ -335,6 +348,11 @@ export class WompiService {
       }
       this.log.log(`[finalize] APROBADO — activando plan=${intent.planId} para user=${userId}`)
       await this.subs.activateForUser(userId, intent.planId)
+      // Débito automático: activa el de este pago (si lo pidió) y limpia los
+      // rechazos. Ya con el plan activado, y sin poder romper la activación.
+      await this.debito
+        .alAprobar(userId, intent)
+        .catch((e) => this.log.error(`[finalize] débito automático al aprobar intent=${intent.id}: ${(e as Error).message}`))
       // La compra, a Meta desde el servidor. Va aquí, pasada la guarda del
       // `paymentEvent` único, para que salga UNA vez por pago aunque el webhook
       // y la página de retorno lleguen los dos. No se espera: Meta no puede

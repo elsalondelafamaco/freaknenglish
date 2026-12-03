@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, LogOut, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -21,6 +21,7 @@ import {
   SeccionTitulo,
   Vacio,
   btnChip,
+  btnChipInk,
   btnPrimaryAuto,
   cardPlain,
   cardPrimary,
@@ -54,6 +55,108 @@ const ESTADO_PAGO: Record<string, { label: string; attention: boolean }> = {
 
 const cop = (n: number) =>
   new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(n);
+
+/**
+ * Débito automático del plan. Solo se ACTIVA al pagar con tarjeta (ahí está la
+ * casilla); aquí se ve cómo va y se desactiva. Amarillo = atención: solo cuando
+ * un cobro falló.
+ */
+function DebitoAutomatico({ sub }: { sub: any }) {
+  const qc = useQueryClient();
+  const [confirmando, setConfirmando] = useState(false);
+  const [apagando, setApagando] = useState(false);
+  const activo = sub.autoDebit === true;
+  const fallos: number = sub.autoDebitFailures ?? 0;
+  const tarjeta = [sub.cardBrand, sub.cardLast4 ? `•••• ${sub.cardLast4}` : null].filter(Boolean).join(" ");
+  const fecha = (iso: string, utc = false) =>
+    new Date(iso).toLocaleDateString("es-CO", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      ...(utc ? { timeZone: "UTC" } : {}),
+    });
+
+  async function desactivar() {
+    setApagando(true);
+    try {
+      await subscriptionsApi.desactivarDebito();
+      await qc.invalidateQueries({ queryKey: ["me", "subscription"] });
+      setConfirmando(false);
+      toast.success("Listo, desactivamos el débito automático.");
+    } catch {
+      toast.error("No pudimos desactivarlo. Intenta de nuevo.");
+    } finally {
+      setApagando(false);
+    }
+  }
+
+  if (!activo) {
+    return (
+      <div className="mt-4 border-t border-brand-ink/15 pt-3">
+        <h3 className={eyebrow}>Débito automático</h3>
+        <p className="mt-1 text-sm text-brand-ink/80">
+          Puedes activarlo la próxima vez que pagues con tarjeta.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-4 border-t border-brand-ink/15 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className={eyebrow}>Débito automático</h3>
+        <span className={fallos > 0 ? tag : tagNeutral}>{fallos > 0 ? "Con problema" : "Activo"}</span>
+      </div>
+      <p className="mt-1 text-sm font-semibold text-brand-ink">{tarjeta || "Tu tarjeta"}</p>
+      {fallos === 0 ? (
+        <p className="mt-0.5 text-sm text-brand-ink/80">
+          {sub.currentPeriodEnd ? (
+            <>
+              Próximo cobro: <b>{fecha(sub.currentPeriodEnd)}</b>
+            </>
+          ) : (
+            "Empezamos a cobrar cuando arranque tu mes con tu profe."
+          )}
+        </p>
+      ) : (
+        <div className="mt-0.5 text-sm text-brand-ink/80">
+          <p>
+            No pudimos cobrar tu tarjeta.{" "}
+            {fallos < 3 && sub.nextChargeAttemptAt ? (
+              <>
+                Volveremos a intentarlo el <b>{fecha(sub.nextChargeAttemptAt, true)}</b>.
+              </>
+            ) : (
+              "Ya no lo intentaremos de nuevo: renueva tu plan a mano para no perder tu horario."
+            )}
+          </p>
+          <a href="/checkout" className={cn(btnPrimaryAuto, "mt-3")}>
+            Pagar ahora
+          </a>
+        </div>
+      )}
+      {confirmando ? (
+        <div role="alertdialog" aria-label="Desactivar débito automático" className="mt-3 flex flex-col gap-2">
+          <p className="text-sm text-brand-ink">
+            Dejaremos de cobrar tu tarjeta y tendrás que renovar a mano cada mes.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void desactivar()} disabled={apagando} className={btnChipInk}>
+              {apagando ? "Desactivando…" : "Sí, desactivar"}
+            </button>
+            <button type="button" onClick={() => setConfirmando(false)} disabled={apagando} className={btnChip}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setConfirmando(true)} className={cn(btnChip, "mt-3")}>
+          Desactivar
+        </button>
+      )}
+    </div>
+  );
+}
 
 function SettingsPage() {
   const { user, signOut } = useAuth();
@@ -131,7 +234,11 @@ function SettingsPage() {
             {cop(copAcobrar(plan, trmQ.data?.valueCop))} al mes
           </p>
           <div className="mt-4 flex flex-col gap-1">
-            {puedeRenovar ? (
+            {/* Con débito automático al día no hay nada que renovar a mano: se
+                cobra solo. Si ya falló 3 veces, vuelve el botón de siempre. */}
+            {sub.status === "active" && sub.autoDebit === true && (sub.autoDebitFailures ?? 0) < 3 ? (
+              <p className="text-sm text-brand-ink/80">Se renueva solo con tu débito automático. No tienes que hacer nada.</p>
+            ) : puedeRenovar ? (
               <a href="/checkout" className={btnPrimaryAuto}>
                 Renovar mi plan
               </a>
@@ -149,6 +256,7 @@ function SettingsPage() {
               <MessageCircle className="size-3.5" aria-hidden="true" /> Congelar o cambiar mi plan
             </a>
           </div>
+          <DebitoAutomatico sub={sub} />
         </section>
       ) : (
         <section aria-labelledby="sin-plan" className={cn(cardPrimary, "bg-brand-yellow-soft p-4 md:p-5")}>

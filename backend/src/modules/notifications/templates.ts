@@ -278,8 +278,15 @@ export const templates = {
   nps_monthly: () =>
     wrap('¿Cómo vamos?', `<p>Cuéntanos del 0 al 10.</p>${cta(`${env.PUBLIC_SITE_URL}/app/settings`, 'Dejar mi opinión')}`),
 
-  renewal_3d: () =>
-    wrap('Tu plan se renueva en 3 días', `<p>Puedes gestionarlo desde tu portal.</p>${cta(`${env.PUBLIC_SITE_URL}/app/settings`, 'Gestionar plan')}`),
+  // Aviso previo al débito automático: se manda 2-3 días antes de cobrar.
+  renewal_3d: (v: { fullName?: string; planName?: string; amount?: string; cardBrand?: string; cardLast4?: string; chargeDate?: string }) =>
+    wrap(
+      'Te cobraremos tu plan en unos días',
+      `<p>${v.fullName ? `Hola ${v.fullName}, ` : ''}te cobraremos <b>${v.amount ?? ''}</b>${v.planName ? ` por tu plan <b>${v.planName}</b>` : ''} a tu tarjeta <b>${v.cardBrand ?? ''} •••• ${v.cardLast4 ?? ''}</b>${v.chargeDate ? ` el <b>${v.chargeDate}</b>` : ''}.</p>
+       <p>Así sigues con tu profe y tu horario sin hacer nada. Si quieres desactivarlo, entra a Tu plan.</p>
+       ${cta(`${env.PUBLIC_SITE_URL}/app/settings`, 'Ir a Tu plan')}`,
+      { preheader: 'Te cobraremos tu plan automáticamente' },
+    ),
 
   // ─── Password / cuentas ─────────────────────────────────────────────
   // `expiryLabel` llega del backend con el plazo real ("7 días" para quien aún
@@ -335,13 +342,35 @@ export const templates = {
   },
 
   // ─── Retención / ciclo de vida ──────────────────────────────────────
-  payment_failed: (v: { fullName?: string; planName?: string }) =>
-    wrap(
+  // `reintento` y `ultimo` solo llegan del débito automático: sin ellos es el
+  // aviso genérico de pago rechazado.
+  payment_failed: (v: { fullName?: string; planName?: string; reintento?: string; ultimo?: boolean }) => {
+    const saludo = v.fullName ? `Hola ${v.fullName}, ` : ''
+    if (v.ultimo) {
+      return wrap(
+        'No pudimos cobrar tu plan',
+        `<p>${saludo}intentamos cobrar tu plan${v.planName ? ` <b>${v.planName}</b>` : ''} a tu tarjeta y el banco no lo aprobó. Ya no vamos a intentarlo de nuevo.</p>
+         <p>Para conservar a tu profe y tu horario, paga tu renovación desde el sitio. Los guardamos 10 días hábiles después del vencimiento.</p>
+         ${cta(`${env.PUBLIC_SITE_URL}/checkout`, 'Renovar mi plan')}`,
+        { preheader: 'Renueva para no perder a tu profe ni tu horario' },
+      )
+    }
+    if (v.reintento) {
+      return wrap(
+        'Tu tarjeta no aprobó el cobro',
+        `<p>${saludo}intentamos cobrar tu plan${v.planName ? ` <b>${v.planName}</b>` : ''} a tu tarjeta y el banco no lo aprobó. <b>Volveremos a intentarlo el ${v.reintento}.</b></p>
+         <p>Si prefieres, puedes pagar ahora mismo y no pierdes nada.</p>
+         ${cta(`${env.PUBLIC_SITE_URL}/checkout`, 'Pagar ahora')}`,
+        { preheader: `Volveremos a intentarlo el ${v.reintento}` },
+      )
+    }
+    return wrap(
       'No pudimos procesar tu pago',
-      `<p>${v.fullName ? `Hola ${v.fullName}, ` : ''}tu pago${v.planName ? ` del plan <b>${v.planName}</b>` : ''} no se pudo procesar. Para no perder el acceso a tus clases, actualiza tu método de pago.</p>
+      `<p>${saludo}tu pago${v.planName ? ` del plan <b>${v.planName}</b>` : ''} no se pudo procesar. Para no perder el acceso a tus clases, actualiza tu método de pago.</p>
        ${cta(`${env.PUBLIC_SITE_URL}/app/settings`, 'Actualizar método de pago')}`,
       { preheader: 'Actualiza tu método de pago para no perder el acceso' },
-    ),
+    )
+  },
 
   level_up: (v: { level: string }) =>
     wrap(

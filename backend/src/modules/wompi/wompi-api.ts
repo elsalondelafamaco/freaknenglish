@@ -137,7 +137,7 @@ export class WompiApi implements OnModuleInit {
 
   private async llamar<T>(
     ruta: string,
-    opts: { method?: 'GET' | 'POST'; auth?: 'public' | 'private'; body?: unknown } = {},
+    opts: { method?: 'GET' | 'POST' | 'PUT'; auth?: 'public' | 'private'; body?: unknown } = {},
   ): Promise<T> {
     const llave = opts.auth === 'private' ? env.WOMPI_PRIVATE_KEY : env.WOMPI_PUBLIC_KEY
     let res: Response
@@ -226,13 +226,39 @@ export class WompiApi implements OnModuleInit {
     reference: string
     amountInCents: number
     email: string
-    paymentMethod: Record<string, unknown>
-    customerData: Record<string, unknown>
-    redirectUrl: string
+    /** Medio normal (tarjeta con token, Nequi, PSE...). No va con `paymentSourceId`. */
+    paymentMethod?: Record<string, unknown>
+    customerData?: Record<string, unknown>
+    redirectUrl?: string
     ip?: string
     sessionId?: string
+    /**
+     * Cobro recurrente contra una fuente de pago ya creada (débito automático).
+     * Sin persona delante: no hay 3D Secure ni tokens de aceptación (esos se
+     * firmaron al crear la fuente).
+     */
+    paymentSourceId?: number
   }): Promise<TransaccionWompi> {
-    const esTarjeta = datos.paymentMethod.type === 'CARD'
+    if (datos.paymentSourceId !== undefined) {
+      const r = await this.llamar<any>('/transactions', {
+        method: 'POST',
+        auth: 'private',
+        body: {
+          amount_in_cents: datos.amountInCents,
+          currency: 'COP',
+          // Se sigue mandando la firma de integridad, igual que en el cobro normal.
+          signature: firmaDeIntegridad(datos.reference, datos.amountInCents),
+          customer_email: datos.email,
+          reference: datos.reference,
+          payment_source_id: datos.paymentSourceId,
+          recurrent: true,
+          payment_method: { installments: 1 },
+        },
+      })
+      return r.data as TransaccionWompi
+    }
+    const paymentMethod = datos.paymentMethod ?? {}
+    const esTarjeta = paymentMethod.type === 'CARD'
     const armar = (t: { aceptacion: string; datos: string }) => ({
       acceptance_token: t.aceptacion,
       accept_personal_auth: t.datos,
@@ -241,7 +267,7 @@ export class WompiApi implements OnModuleInit {
       signature: firmaDeIntegridad(datos.reference, datos.amountInCents),
       customer_email: datos.email,
       reference: datos.reference,
-      payment_method: datos.paymentMethod,
+      payment_method: paymentMethod,
       redirect_url: datos.redirectUrl,
       customer_data: datos.customerData,
       ...(esTarjeta ? { is_three_ds: true } : {}),
@@ -256,6 +282,40 @@ export class WompiApi implements OnModuleInit {
       const r = await this.llamar<any>('/transactions', { method: 'POST', auth: 'private', body: armar(await this.tokensFrescos()) })
       return r.data as TransaccionWompi
     }
+  }
+
+  /**
+   * Fuente de pago con la tarjeta tokenizada: lo que permite cobrar cada mes
+   * sin que la persona esté delante. El token es de un solo uso, así que tiene
+   * que ser UNO DISTINTO al del cobro de hoy (el navegador tokeniza dos veces).
+   * Igual que en la transacción, un 422 por tokens de aceptación vencidos se
+   * reintenta una vez con tokens nuevos.
+   */
+  async crearFuenteDePago(token: string, email: string): Promise<{ id: number }> {
+    const armar = (t: { aceptacion: string; datos: string }) => ({
+      type: 'CARD',
+      token,
+      customer_email: email,
+      acceptance_token: t.aceptacion,
+      accept_personal_auth: t.datos,
+    })
+    const crear = async () => {
+      const r = await this.llamar<any>('/payment_sources', { method: 'POST', auth: 'private', body: armar(await this.tokensFrescos()) })
+      const id = Number(r?.data?.id)
+      if (!Number.isInteger(id) || id <= 0) throw new WompiError('Wompi no devolvió la fuente de pago.', 'UNAVAILABLE')
+      return { id }
+    }
+    try {
+      return await crear()
+    } catch (e) {
+      if (!(e instanceof WompiError) || e.code !== 'ACCEPTANCE_EXPIRED') throw e
+      return crear()
+    }
+  }
+
+  /** Anula una fuente de pago: ya no se puede cobrar contra ella. */
+  async anularFuente(id: number): Promise<void> {
+    await this.llamar<any>(`/payment_sources/${encodeURIComponent(String(id))}/void`, { method: 'PUT', auth: 'private' })
   }
 
   /** Estado actual de una transacción, con lo que haga falta para el siguiente paso. */

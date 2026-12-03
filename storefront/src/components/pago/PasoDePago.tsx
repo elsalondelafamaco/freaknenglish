@@ -33,7 +33,7 @@ import {
   luhnValido,
   navegadorEmbebido,
   soloDigitos,
-  tokenizarTarjeta,
+  tokenizarTarjetaConDatos,
   vencimientoValido,
 } from "@/lib/pago/wompi-navegador";
 import { enlaceParaOtroNavegador } from "@/lib/pago/pago-en-curso";
@@ -147,6 +147,10 @@ export function PasoDePago({
   // Sin elegir: se muestra la lista de medios, como en jump. Al elegir, su formulario.
   const [medio, setMedio] = useState<MedioDePago | null>(null);
   const [acepta, setAcepta] = useState(false);
+  // Débito automático: casilla de la tarjeta (apagada por defecto) y si ESTE
+  // pago lo pidió, para poder decir con calma que no se pudo activar.
+  const [debito, setDebito] = useState(false);
+  const [pidioDebito, setPidioDebito] = useState(false);
   const listaDeMedios = useRef<HTMLDivElement>(null);
 
   // Formularios por medio.
@@ -357,17 +361,35 @@ export function PasoDePago({
         const vence = vencimientoValido(tarjeta.vence);
         if (!vence) return "Revisa la fecha de vencimiento (MM/AA).";
         if (!/^\d{3,4}$/.test(tarjeta.cvc)) return "Revisa el código de seguridad (CVC).";
-        const token = await tokenizarTarjeta(info.apiUrl, info.llavePublica, {
+        const datosTarjeta = {
           numero: tarjeta.numero,
           cvc: tarjeta.cvc,
           mes: vence.mes,
           anio: vence.anio,
           titular: tarjeta.titular,
-        });
+        };
+        const { token, marca, ultimos4 } = await tokenizarTarjetaConDatos(
+          info.apiUrl,
+          info.llavePublica,
+          datosTarjeta,
+        );
+        // Un token de Wompi no se usa dos veces: el del cobro de hoy y el de la
+        // fuente del débito automático son dos tokenizaciones de la misma tarjeta.
+        const fuente = debito
+          ? await tokenizarTarjetaConDatos(info.apiUrl, info.llavePublica, datosTarjeta)
+          : null;
         const huella = await huellaAntifraude(info.llavePublica);
         return {
           metodo: "CARD",
           token,
+          ...(fuente
+            ? {
+                debitoAutomatico: true,
+                tokenFuente: fuente.token,
+                cardBrand: marca ?? undefined,
+                cardLast4: ultimos4 ?? undefined,
+              }
+            : {}),
           cuotas: Number(tarjeta.cuotas) || 1,
           browserInfo: datosDelNavegador(),
           sessionId: huella.sessionId,
@@ -416,6 +438,7 @@ export function PasoDePago({
       if (typeof cuerpo === "string") return setError(cuerpo);
       setAviso(null);
       pagueAqui.current = true;
+      setPidioDebito(cuerpo.debitoAutomatico === true);
       retoVisto.current = false;
       otpHecho.current = false;
       inicioEspera.current = Date.now();
@@ -523,6 +546,20 @@ export function PasoDePago({
           <Check className="size-7" strokeWidth={3} />
         </span>
         <p className="font-display text-2xl font-extrabold uppercase text-brand-ink">¡Pago aprobado!</p>
+        {estado?.debitoAutomatico ? (
+          <p className="text-sm font-semibold text-brand-ink">
+            Débito automático activado con tu tarjeta{" "}
+            {[estado.debitoAutomatico.cardBrand, estado.debitoAutomatico.cardLast4 ? `•••• ${estado.debitoAutomatico.cardLast4}` : null]
+              .filter(Boolean)
+              .join(" ")}
+            . Te avisamos 3 días antes de cada cobro.
+          </p>
+        ) : pidioDebito ? (
+          <p className="text-sm text-brand-ink/80">
+            No pudimos activar el débito automático, pero tu pago salió normal. Puedes intentarlo
+            la próxima vez que pagues con tarjeta.
+          </p>
+        ) : null}
         <a href={`/checkout/return?reference=${encodeURIComponent(pago.reference)}`} className={btnPrimary}>
           Continuar
         </a>
@@ -776,6 +813,21 @@ export function PasoDePago({
               </select>
             </Field>
           </div>
+          <label className="flex items-start gap-3 rounded-xl border-2 border-brand-ink/20 p-3 text-[13px] text-brand-ink">
+            <input
+              type="checkbox"
+              className={`size-6 shrink-0 accent-brand-ink ${focusRing}`}
+              checked={debito}
+              onChange={(e) => setDebito(e.target.checked)}
+            />
+            <span className="pt-0.5">
+              <span className="font-bold">Cobrar mi plan automáticamente cada mes a esta tarjeta</span>
+              <span className="mt-0.5 block text-xs text-brand-ink/70">
+                Te avisamos 3 días antes de cada cobro y puedes desactivarlo cuando quieras en Tu
+                plan.
+              </span>
+            </span>
+          </label>
         </>
       ) : null}
 

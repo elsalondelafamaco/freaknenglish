@@ -12,6 +12,7 @@ import { PrismaService } from '../../prisma/prisma.service'
 import { env } from '../../config/env'
 import { SlotsService, SlotRef } from '../scheduling/slots.service'
 import { WompiService } from '../wompi/wompi.service'
+import { DebitoAutomaticoService } from '../wompi/debito-automatico.service'
 import {
   WompiApi,
   WompiError,
@@ -29,6 +30,12 @@ export type DatosDePago = {
   token?: string
   cuotas?: number
   browserInfo?: Record<string, unknown>
+  // Débito automático (solo tarjeta): `tokenFuente` es una SEGUNDA tokenización
+  // de la misma tarjeta, porque un token no se reutiliza entre operaciones.
+  debitoAutomatico?: boolean
+  tokenFuente?: string
+  cardBrand?: string
+  cardLast4?: string
   // Antifraude de Wompi
   sessionId?: string
   deviceId?: string
@@ -83,6 +90,7 @@ export class PagoDirectoService {
     private api: WompiApi,
     private wompi: WompiService,
     private slots: SlotsService,
+    private debito: DebitoAutomaticoService,
   ) {}
 
   /** Lo que el paso de pago necesita para pintarse. */
@@ -140,6 +148,11 @@ export class PagoDirectoService {
       amountInCents: intent.amountInCents,
       currency: intent.currency,
       esRenovacion: intent.esRenovacion,
+      // Si hay fuente en el intento, el débito automático se activa cuando el
+      // pago se apruebe. Si el navegador lo pidió y esto viene vacío, no se pudo.
+      debitoAutomatico: intent.wompiPaymentSourceId
+        ? { cardBrand: intent.cardBrand, cardLast4: intent.cardLast4 }
+        : null,
     }
   }
 
@@ -245,16 +258,56 @@ export class PagoDirectoService {
       this.log.warn(`[pago] Wompi no contestó pero el cobro ${refCobro} sí se creó (${tx.id})`)
     }
 
+    const fuente = await this.prepararFuente(intent, datos)
     intent = await this.prisma.paymentIntent.update({
       where: { id: intent.id },
-      data: { wompiId: tx.id, status: 'PENDING', wompiMethod: datos.metodo },
+      data: { wompiId: tx.id, status: 'PENDING', wompiMethod: datos.metodo, ...fuente.datos },
     })
     this.log.log(`[pago] ${refCobro} ${datos.metodo} → ${tx.id} ${tx.status}`)
     if (tx.status !== 'PENDING') {
       await this.wompi.finalizeTransaction(tx, 'pago-directo')
       intent = (await this.prisma.paymentIntent.findUnique({ where: { id: intent.id } }))!
     }
-    return this.respuesta(intent, tx)
+    return { ...this.respuesta(intent, tx), ...(fuente.fallo ? { debitoAutomaticoFallo: true } : {}) }
+  }
+
+  /**
+   * Fuente de pago para el débito automático. Nunca frena ni hace fallar el
+   * cobro de hoy, que ya está creado: si algo sale mal, se loguea y se avisa
+   * con `debitoAutomaticoFallo` para que la pantalla lo diga con calma.
+   *
+   * Se guarda en el INTENTO y solo pasa a la suscripción cuando este pago se
+   * apruebe (`finalizeTransaction`). Si el intento ya traía una fuente de un
+   * intento anterior (reintento con otra tarjeta, o ahora sin débito), la
+   * anterior se anula para no dejar fuentes sueltas en Wompi.
+   */
+  private async prepararFuente(intent: PaymentIntent, datos: DatosDePago) {
+    const vacio = { wompiPaymentSourceId: null, cardBrand: null, cardLast4: null }
+    const previa = intent.wompiPaymentSourceId
+    if (datos.metodo !== 'CARD' || !datos.debitoAutomatico) {
+      if (previa) await this.debito.anularFuenteSegura(previa)
+      return { datos: previa ? vacio : {}, fallo: false }
+    }
+    if (previa) await this.debito.anularFuenteSegura(previa)
+    if (!/^tok_(test|prod)_[A-Za-z0-9_-]+$/.test(String(datos.tokenFuente ?? ''))) {
+      this.log.warn(`[pago] ${intent.reference}: débito automático pedido sin token válido para la fuente`)
+      return { datos: previa ? vacio : {}, fallo: true }
+    }
+    try {
+      const f = await this.api.crearFuenteDePago(datos.tokenFuente!, intent.customerEmail)
+      this.log.log(`[pago] ${intent.reference}: fuente de pago ${f.id} creada para débito automático`)
+      return {
+        datos: {
+          wompiPaymentSourceId: f.id,
+          cardBrand: String(datos.cardBrand ?? '').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 30) || null,
+          cardLast4: /^\d{4}$/.test(String(datos.cardLast4 ?? '')) ? String(datos.cardLast4) : null,
+        },
+        fallo: false,
+      }
+    } catch (e) {
+      this.log.warn(`[pago] ${intent.reference}: no se pudo crear la fuente de pago: ${(e as Error).message}`)
+      return { datos: previa ? vacio : {}, fallo: true }
+    }
   }
 
   /**

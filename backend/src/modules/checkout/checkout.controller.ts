@@ -2,7 +2,7 @@ import { Body, Controller, Get, NotFoundException, Param, Post, Query, Req } fro
 import type { Request } from 'express'
 import { ApiTags } from '@nestjs/swagger'
 import { SkipThrottle, Throttle } from '@nestjs/throttler'
-import { IsArray, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator'
+import { IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator'
 import { Type } from 'class-transformer'
 import { CheckoutService } from './checkout.service'
 import { WompiService } from '../wompi/wompi.service'
@@ -50,6 +50,11 @@ class PagarDto extends LlaveDto {
   @IsString() @IsOptional() @MaxLength(200) token?: string
   @Type(() => Number) @IsInt() @Min(1) @Max(36) @IsOptional() cuotas?: number
   @IsObject() @IsOptional() browserInfo?: Record<string, unknown>
+  /** Débito automático: marca para cobrar cada mes, y el segundo token (solo tarjeta). */
+  @IsBoolean() @IsOptional() debitoAutomatico?: boolean
+  @IsString() @IsOptional() @MaxLength(200) tokenFuente?: string
+  @IsString() @IsOptional() @MaxLength(30) cardBrand?: string
+  @IsString() @IsOptional() @MaxLength(4) cardLast4?: string
   @IsString() @IsOptional() @MaxLength(200) sessionId?: string
   @IsString() @IsOptional() @MaxLength(200) deviceId?: string
   @IsString() @IsOptional() @MaxLength(30) telefono?: string

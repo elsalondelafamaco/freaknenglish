@@ -24,8 +24,8 @@ export const Route = createFileRoute("/_authenticated/teacher/material/")({
 
 const NIVELES: Array<{ id: EnglishLevel | ""; label: string }> = [
   { id: "", label: "Todos" },
-  { id: "beginner", label: "Beginner (A1–A2)" },
-  { id: "intermediate", label: "Intermediate (B1–B2)" },
+  { id: "beginner", label: "Beginner (A1, A2, B1)" },
+  { id: "intermediate", label: "Intermediate (B2)" },
   { id: "advanced", label: "Advanced (C1)" },
 ];
 

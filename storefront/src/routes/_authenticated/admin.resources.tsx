@@ -32,8 +32,8 @@ const VACIO: Borrador = { title: "", description: "", objective: "", category: "
 
 const NIVELES: Array<{ id: EnglishLevel | ""; label: string }> = [
   { id: "", label: "Todos los niveles" },
-  { id: "beginner", label: "Beginner (A1–A2)" },
-  { id: "intermediate", label: "Intermediate (B1–B2)" },
+  { id: "beginner", label: "Beginner (A1, A2, B1)" },
+  { id: "intermediate", label: "Intermediate (B2)" },
   { id: "advanced", label: "Advanced (C1)" },
 ];
 const etiquetaNivel = (l: EnglishLevel | null) =>

@@ -284,8 +284,8 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
             <label className="mt-3 block text-xs font-bold text-brand-ink">
               Nivel inicial
               <select value={level} onChange={(e) => setLevel(e.target.value as Level)} className="mt-1 w-full px-3 py-2 text-sm min-h-11 border-2 border-brand-ink bg-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-ink focus-visible:ring-[6px] focus-visible:ring-brand-yellow">
-                <option value="beginner">Beginner (A1–A2)</option>
-                <option value="intermediate">Intermediate (B1–B2)</option>
+                <option value="beginner">Beginner (A1, A2, B1)</option>
+                <option value="intermediate">Intermediate (B2)</option>
                 <option value="advanced">Advanced (C1)</option>
               </select>
             </label>

@@ -1029,7 +1029,7 @@ export const adminApi = {
     }>(`/admin/users/${id}/subscription/pause`, body),
   /** Reanuda y devuelve los días pausados para ajustar el vencimiento a mano. */
   resumeSubscription: (id: string) =>
-    apiPatch<{ subscription: any; daysPaused: number; slotsRestored: number }>(
+    apiPatch<{ subscription: any; daysPaused: number; slotsRestored: number; clasesDeLaPausa?: number }>(
       `/admin/users/${id}/subscription/resume`,
       {},
     ),

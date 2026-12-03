@@ -1611,8 +1611,13 @@ function PauseControls({
       const horario = sub.pauseKeepSlot
         ? "Mantiene el horario que ya tenía."
         : `Se recuperaron ${r.slotsRestored} franja(s).`;
+      // Las clases que caían en la pausa se cancelan: no cuentan como tomadas ni
+      // para la nómina del profe.
+      const pausa = r.clasesDeLaPausa
+        ? ` ${r.clasesDeLaPausa} clase(s) de la pausa quedaron canceladas: no cuentan como tomadas ni para el profe.`
+        : "";
       setInfo(
-        `Plan reanudado tras ${r.daysPaused} día(s) pausado. ${horario} ` +
+        `Plan reanudado tras ${r.daysPaused} día(s) pausado. ${horario}${pausa} ` +
           `Si corresponde, corre la fecha de "Activa hasta" ${r.daysPaused} día(s) abajo.`,
       );
       onSaved();

@@ -18,6 +18,12 @@ import { AuthService, IMPERSONATION_TTL } from '../auth/auth.service'
 import { validateQuestion } from '../learning/checkpoint-questions'
 import { hashDeContenido, slidesDeHtml } from '../learning/content-sync.service'
 
+/**
+ * Motivo de las clases que cayeron dentro de un congelamiento: eran el cupo
+ * guardado, no clases dadas. No cuentan para nómina ni como tomadas.
+ */
+export const MOTIVO_PLAN_CONGELADO = 'plan_congelado'
+
 /** Fecha del formulario ("2026-10-15") a Date; vacío o inválida devuelven null. */
 function aFecha(valor?: string | null): Date | null {
   if (!valor) return null
@@ -1442,6 +1448,15 @@ export class AdminService {
       ? Math.max(0, Math.round((now.getTime() - sub.pausedAt.getTime()) / 86_400_000))
       : 0
 
+    // Las clases que caían dentro de la pausa eran solo el cupo guardado: no se
+    // dieron. Si quedaran `scheduled`, al volver el plan a `active` el tick de 5
+    // min las daría todas por tomadas (pagándole al profe y contándoselas al
+    // estudiante). Se cancelan antes de reactivar, con su propio motivo para que
+    // no se confundan con otras cancelaciones. También se corrigen las que el
+    // tick alcanzó a validar solo justo antes de pausar; las que el profe validó
+    // a mano se respetan (sí se dieron).
+    const clasesDeLaPausa = await this.cancelarClasesDeLaPausa(userId, sub.pausedFrom ?? sub.pausedAt, now)
+
     const updated = await this.prisma.subscription.update({
       where: { userId },
       data: {
@@ -1462,8 +1477,33 @@ export class AdminService {
     const slotsRestored = await this.restoreSlotsFromPreferences(userId)
     await this.schedulingSvc.ensureUpcomingClasses(userId).catch(() => null)
 
-    this.log.log(`Plan reanudado: user=${userId} díasPausado=${daysPaused} franjas=${slotsRestored}`)
-    return { subscription: updated, daysPaused, slotsRestored }
+    this.log.log(
+      `Plan reanudado: user=${userId} díasPausado=${daysPaused} franjas=${slotsRestored} clasesDeLaPausa=${clasesDeLaPausa}`,
+    )
+    return { subscription: updated, daysPaused, slotsRestored, clasesDeLaPausa }
+  }
+
+  /** Cancela las clases de la pausa (ver `resumeSubscription`). Devuelve cuántas. */
+  private async cancelarClasesDeLaPausa(studentId: string, desde: Date | null, hasta: Date): Promise<number> {
+    if (!desde || desde >= hasta) return 0
+    const { count } = await this.prisma.class.updateMany({
+      where: {
+        studentId,
+        startsAt: { gte: desde, lt: hasta },
+        OR: [
+          { status: { in: ['scheduled', 'rescheduled'] } },
+          { status: 'validated', autoValidated: true, teacherValidatedAt: null },
+        ],
+      },
+      data: {
+        status: 'cancelled',
+        cancelledAt: hasta,
+        cancelReason: MOTIVO_PLAN_CONGELADO,
+        validatedAt: null,
+        autoValidated: false,
+      },
+    })
+    return count
   }
 
   /**

@@ -357,7 +357,7 @@ export const templates = {
       `<p>${v.fullName ? `Hola ${v.fullName}, tu` : 'Tu'} plan${v.planName ? ` <b>${v.planName}</b>` : ''} está activo hasta el <b>${v.endDate}</b>.</p>
        <p>Renueva hoy y tu nuevo mes <b>empieza justo cuando termine el actual</b> — no pierdes ni un día, y conservas tu horario y tu profesor de siempre.</p>
        ${cta(`${env.PUBLIC_SITE_URL}/checkout`, 'Renovar mi plan')}
-       <p style="font-size:13px;color:#888;margin-top:16px">Si dejas pasar la fecha, guardamos tu cupo solo por 5 días hábiles.</p>`,
+       <p style="font-size:13px;color:#888;margin-top:16px">Si dejas pasar la fecha, guardamos tu cupo solo por 10 días hábiles.</p>`,
       { preheader: 'Renueva sin perder tu horario ni tu profesor' },
     ),
 
@@ -365,16 +365,16 @@ export const templates = {
     wrap(
       'Tus clases quedaron en pausa ⏸️',
       `<p>${v.fullName ? `Hola ${v.fullName}, tu` : 'Tu'} suscripción venció y tu acceso a las clases quedó en pausa.</p>
-       <p>La buena noticia: <b>tu horario y tu profesor siguen reservados para ti durante 5 días hábiles</b>. Reactiva tu plan y retomas exactamente donde ibas — mismo profe, misma hora, mismo progreso.</p>
+       <p>La buena noticia: <b>tu horario y tu profesor siguen reservados para ti durante 10 días hábiles</b>. Reactiva tu plan y retomas exactamente donde ibas — mismo profe, misma hora, mismo progreso.</p>
        ${cta(`${env.PUBLIC_SITE_URL}/checkout`, 'Reactivar mi plan')}
        <p style="font-size:13px;color:#888;margin-top:16px">Pasado ese tiempo tu franja se libera para otros estudiantes. No dejes que se la lleven. 💛</p>`,
-      { preheader: 'Tu horario sigue reservado por 5 días hábiles' },
+      { preheader: 'Tu horario sigue reservado por 10 días hábiles' },
     ),
 
   slot_released: (v: { fullName?: string }) =>
     wrap(
       'Liberamos tu horario… pero tu progreso sigue aquí',
-      `<p>${v.fullName ? `Hola ${v.fullName}, pasaron` : 'Pasaron'} los 5 días hábiles y tu franja quedó disponible para otros estudiantes.</p>
+      `<p>${v.fullName ? `Hola ${v.fullName}, pasaron` : 'Pasaron'} los 10 días hábiles y tu franja quedó disponible para otros estudiantes.</p>
        <p>Lo importante: <b>tu progreso, tu nivel y tu historial siguen intactos</b>. Elige un nuevo horario y vuelve a hablar inglés esta misma semana — te toma 2 minutos.</p>
        ${cta(`${env.PUBLIC_SITE_URL}/checkout`, 'Elegir mi nuevo horario')}
        <p style="font-size:13px;color:#888;margin-top:16px">¿Volviste a tener disponibilidad en tu horario de antes? Puede que aún esté libre — revísalo ahora.</p>`,

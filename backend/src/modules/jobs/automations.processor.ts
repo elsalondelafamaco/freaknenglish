@@ -154,7 +154,7 @@ export class AutomationsProcessor extends WorkerHost {
         data: { status: 'expired' as any },
       })
       this.log.log(`Expired ${toExpire.length} subscriptions`)
-      // Remarketing: acceso pausado, cupo reservado 5 días hábiles.
+      // Remarketing: acceso pausado, cupo reservado 10 días hábiles.
       for (const sub of toExpire) {
         await this.notifications.enqueue({
           userId: sub.user.id,
@@ -165,13 +165,13 @@ export class AutomationsProcessor extends WorkerHost {
           vars: { fullName: sub.user.fullName?.split(' ')[0] },
           type: 'payment',
           title: 'Tu suscripción venció',
-          body: 'Tu horario queda reservado 5 días hábiles. Reactiva tu plan para seguir.',
+          body: 'Tu horario queda reservado 10 días hábiles. Reactiva tu plan para seguir.',
           linkUrl: '/checkout',
         })
       }
     }
 
-    // SDD-scheduling-v2: holds de 5 días hábiles y liberación automática.
+    // SDD-scheduling-v2: holds de 10 días hábiles y liberación automática.
     await this.slots.holdSlotsForExpired()
     const releasedIds = await this.slots.releaseExpiredHolds()
     for (const sid of releasedIds) {

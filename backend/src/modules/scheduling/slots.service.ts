@@ -26,7 +26,7 @@ const DEFAULT_CONFIG: ScheduleConfig = {
 }
 
 export const PENDING_HOLD_MINUTES = 20
-const HOLD_BUSINESS_DAYS = 5
+const HOLD_BUSINESS_DAYS = 10
 
 /**
  * Marca en `Class.cancelReason` las clases que canceló el sistema al vencer el
@@ -211,7 +211,7 @@ export function addBusinessDays(from: Date, n: number): Date {
 /**
  * Lógica de franjas recurrentes (ScheduleSlot): configuración de la ventana
  * global, matching de disponibilidad SIN exponer profesores, reservas de pago
- * (pending, 20 min), holds de 5 días hábiles y limpieza. Ver docs/SDD-scheduling-v2.md.
+ * (pending, 20 min), holds de 10 días hábiles y limpieza. Ver docs/SDD-scheduling-v2.md.
  */
 @Injectable()
 export class SlotsService {
@@ -675,7 +675,7 @@ export class SlotsService {
     if (r.count > 0) this.log.log(`Released ${r.count} expired pending slot(s)`)
   }
 
-  // ── Holds de vencimiento (5 días hábiles) ───────────────────────────
+  // ── Holds de vencimiento (10 días hábiles) ───────────────────────────
   /** active → held para estudiantes con suscripción no activa. */
   async holdSlotsForExpired() {
     const active = await this.prisma.scheduleSlot.findMany({

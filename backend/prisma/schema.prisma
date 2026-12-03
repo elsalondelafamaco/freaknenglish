@@ -410,7 +410,7 @@ model ClassNote {
 
 // Compromiso recurrente semanal profesor<->estudiante. Fuente de verdad de
 // ocupación para el matching de compra. pending = reserva de pago (20 min),
-// active = vigente, held = retenido 5 días hábiles tras vencer la suscripción.
+// active = vigente, held = retenido 10 días hábiles tras vencer la suscripción.
 model ScheduleSlot {
   id            String    @id @default(uuid())
   teacherId     String    @map("teacher_id")

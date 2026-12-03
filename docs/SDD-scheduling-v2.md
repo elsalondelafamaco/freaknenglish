@@ -19,7 +19,7 @@ clases en **calendarios tipo Google Calendar** (drag & drop, vista semanal).
 - **Franja (slot)**: bloque recurrente semanal `(weekday, hour)` → clase de 50 min `HH:00–HH:50`.
 - **Ventana global**: días y horas permitidos para clases (config admin).
 - **Slot recurrente (`ScheduleSlot`)**: compromiso semanal profesor↔estudiante en una franja. Fuente de verdad de ocupación.
-- **Hold**: retención del slot de un estudiante vencido por 5 días hábiles.
+- **Hold**: retención del slot de un estudiante vencido por 10 días hábiles.
 - **Auto-asignable**: existe UN MISMO profesor con TODAS las franjas seleccionadas libres.
 
 ## 3. Configuración global (admin, sin deploy)
@@ -118,10 +118,10 @@ En la cola de solicitudes existente, el admin ve las franjas deseadas y qué pro
 - Auto: usuario entra a `/app` con calendario listo (auto-redirect del return existente).
 - Manual: entra a `/app`; el dashboard muestra "Estamos coordinando tu profesor" (sin bloquear el módulo de aprendizaje). El gate ya NO redirige a `/onboarding/schedule` (paso obsoleto para compras nuevas).
 
-## 7. Vencimiento, hold de 5 días hábiles y renovación
+## 7. Vencimiento, hold de 10 días hábiles y renovación
 
 1. Job diario marca `active→expired` (existente).
-2. Al expirar: sus `ScheduleSlot`s pasan a `held` con `holdExpiresAt = +5 días hábiles (L–V)` contados desde `currentPeriodEnd`.
+2. Al expirar: sus `ScheduleSlot`s pasan a `held` con `holdExpiresAt = +10 días hábiles (L–V)` contados desde `currentPeriodEnd`.
 3. `held` sigue ocupando la franja (no comprable por otros). Clases futuras ya generadas se conservan visibles con badge "Sin pago" para el profe (él decide dictarlas o no).
 4. Job diario libera holds vencidos: borra los slots y **cancela** las clases `scheduled` futuras de ese estudiante. La franja queda comprable automáticamente.
 5. Renovación:
@@ -198,7 +198,7 @@ Nota: reducir disponibilidad NO desaloja estudiantes existentes (los `ScheduleSl
 
 **Hold / renovación**
 - AC-12: Expira suscripción ⇒ slots `held`, invisibles para nuevos compradores.
-- AC-13: +5 días hábiles (L–V) ⇒ liberación automática + cancelación de clases futuras del vencido.
+- AC-13: +10 días hábiles (L–V) ⇒ liberación automática + cancelación de clases futuras del vencido.
 - AC-14: Renueva dentro del hold ⇒ mismo horario y profe, clases regeneradas.
 - AC-15: Renueva después y franja tomada ⇒ aviso UI + redirección al picker.
 

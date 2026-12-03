@@ -1300,7 +1300,7 @@ export class AdminService {
           { student: { deletedAt: { not: null } } },
           { student: { disabledAt: { not: null } } },
           // Plan vencido: la franja sobra SALVO que esté dentro de su retención.
-          // Esos 5 días hábiles son a propósito —le guardan el horario por si
+          // Esos 10 días hábiles son a propósito —le guardan el horario por si
           // renueva— y barrerlos aquí rompería esa promesa. `releaseExpiredHolds`
           // ya se encarga de soltarlos cuando toca.
           {

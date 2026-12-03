@@ -17,15 +17,18 @@ const NIVELES: { id: LabNivel; label: string }[] = [
 ];
 
 /**
- * Dentro de cada nivel hay dos secciones. La sección sale del tema del juego:
- * tema "Listening" → Listening; cualquier otro tema (o ninguno) → la general.
+ * Cada nivel tiene sus secciones. La sección sale del tema del juego: tema
+ * "Listening" → Listening; tema "Verbs" → Verbs (solo existe en Básico); cualquier
+ * otro tema (o ninguno) → la general. En Intermedio un juego con tema "Verbs" cae
+ * en la general.
  */
-type LabSeccion = "general" | "listening";
+type LabSeccion = "general" | "listening" | "verbs";
 
 const SECCIONES: Record<LabNivel, { id: LabSeccion; label: string }[]> = {
   beginner: [
     { id: "general", label: "Vocabulario" },
     { id: "listening", label: "Listening" },
+    { id: "verbs", label: "Verbs" },
   ],
   intermediate: [
     { id: "general", label: "Vocabulary & Grammar" },
@@ -33,12 +36,12 @@ const SECCIONES: Record<LabNivel, { id: LabSeccion; label: string }[]> = {
   ],
 };
 
-function esListening(topic: string | null | undefined): boolean {
-  return (topic ?? "").trim().toLowerCase() === "listening";
-}
-
-function seccionDe(topic: string | null | undefined): LabSeccion {
-  return esListening(topic) ? "listening" : "general";
+function seccionDe(topic: string | null | undefined, nivel: LabNivel): LabSeccion {
+  const tema = (topic ?? "").trim().toLowerCase();
+  const existe = (id: LabSeccion) => SECCIONES[nivel].some((s) => s.id === id);
+  if (tema === "listening" && existe("listening")) return "listening";
+  if (tema === "verbs" && existe("verbs")) return "verbs";
+  return "general";
 }
 
 // Nivel y sección elegidos sobreviven a abrir un juego y volver (con decenas de
@@ -52,7 +55,7 @@ function leerFiltro(): { nivel?: LabNivel; seccion?: LabSeccion } {
     const f = JSON.parse(raw);
     return {
       nivel: f?.nivel === "beginner" || f?.nivel === "intermediate" ? f.nivel : undefined,
-      seccion: f?.seccion === "general" || f?.seccion === "listening" ? f.seccion : undefined,
+      seccion: f?.seccion === "general" || f?.seccion === "listening" || f?.seccion === "verbs" ? f.seccion : undefined,
     };
   } catch {
     return {};
@@ -78,20 +81,24 @@ export function LabLista({ base, intro }: { base: LabBase; intro: ReactNode }) {
   const [nivel, setNivel] = useState<LabNivel>(
     () => leerFiltro().nivel ?? (user?.level === "intermediate" || user?.level === "advanced" ? "intermediate" : "beginner"),
   );
-  const [seccion, setSeccion] = useState<LabSeccion>(() => leerFiltro().seccion ?? "general");
+  const [seccionElegida, setSeccion] = useState<LabSeccion>(() => leerFiltro().seccion ?? "general");
   const juegosQ = useQuery({ queryKey: ["lab", "juegos"], queryFn: () => labApi.juegos() });
 
+  const secciones = SECCIONES[nivel];
+  // Verbs solo existe en Básico: al pasar a Intermedio se cae a la general.
+  const seccion: LabSeccion = secciones.some((s) => s.id === seccionElegida) ? seccionElegida : "general";
+
   const elegir = (n: LabNivel, s: LabSeccion) => {
+    const valida = SECCIONES[n].some((x) => x.id === s) ? s : "general";
     setNivel(n);
-    setSeccion(s);
-    guardarFiltro(n, s);
+    setSeccion(valida);
+    guardarFiltro(n, valida);
   };
 
   const todos = juegosQ.data ?? [];
   const delNivel = todos.filter((j) => j.level === nivel);
   // El filtro conserva el orden que dejó el admin.
-  const juegos = delNivel.filter((j) => seccionDe(j.topic) === seccion);
-  const secciones = SECCIONES[nivel];
+  const juegos = delNivel.filter((j) => seccionDe(j.topic, nivel) === seccion);
   const nombreNivel = NIVELES.find((n) => n.id === nivel)!.label;
   const nombreSeccion = secciones.find((s) => s.id === seccion)!.label;
   const cargado = !juegosQ.isLoading && !juegosQ.isError;
@@ -116,7 +123,7 @@ export function LabLista({ base, intro }: { base: LabBase; intro: ReactNode }) {
           {secciones.map((s) => (
             <button key={s.id} type="button" aria-pressed={seccion === s.id} onClick={() => elegir(nivel, s.id)} className={pillClass(seccion === s.id)}>
               {s.label}
-              {cargado ? <span className="text-[11px] font-semibold opacity-80">({delNivel.filter((j) => seccionDe(j.topic) === s.id).length})</span> : null}
+              {cargado ? <span className="text-[11px] font-semibold opacity-80">({delNivel.filter((j) => seccionDe(j.topic, nivel) === s.id).length})</span> : null}
             </button>
           ))}
         </div>
@@ -142,9 +149,9 @@ export function LabLista({ base, intro }: { base: LabBase; intro: ReactNode }) {
                 className={cn(cardPrimary, "flex min-h-32 flex-col justify-between gap-4 p-4 no-underline press-hard md:p-5", focusRing)}
               >
                 <div>
-                  {/* En Listening el tema sería "Listening" en todas: no aporta. */}
-                  {j.topic && !esListening(j.topic) ? <span className={tagNeutral}>{j.topic}</span> : null}
-                  <p className={cn("font-display text-[22px] font-extrabold uppercase leading-[1.05] tracking-[-0.01em] text-brand-ink", j.topic && !esListening(j.topic) ? "mt-2.5" : "")}>
+                  {/* En Listening o Verbs el tema es el mismo nombre de la sección: no aporta. */}
+                  {j.topic && seccion === "general" ? <span className={tagNeutral}>{j.topic}</span> : null}
+                  <p className={cn("font-display text-[22px] font-extrabold uppercase leading-[1.05] tracking-[-0.01em] text-brand-ink", j.topic && seccion === "general" ? "mt-2.5" : "")}>
                     {j.title}
                   </p>
                 </div>

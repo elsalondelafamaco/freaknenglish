@@ -930,6 +930,7 @@ export class AdminService {
       status?: 'pending' | 'active' | 'past_due' | 'canceled' | 'expired' | 'paused'
       currentPeriodEnd?: string | null
       startedAt?: string | null
+      pendienteDePago?: boolean
     },
   ) {
     const userId = await this.resolveExistingUserId(id)
@@ -950,6 +951,10 @@ export class AdminService {
     const status = input.status ?? 'active'
     const currentPeriodEnd = parseDate(input.currentPeriodEnd)
     const startedAt = parseDate(input.startedAt)
+    // "Pendiente de pago" solo tiene sentido con el plan activo: es un mes que
+    // se le dio sin pagar. Si no viene en el body, se deja como estaba.
+    const pendienteDePago =
+      input.pendienteDePago === undefined ? undefined : input.pendienteDePago === true && status === 'active'
 
     const existing = await this.prisma.subscription.findUnique({ where: { userId } })
     const sub = await this.prisma.subscription.upsert({
@@ -960,6 +965,7 @@ export class AdminService {
         ...(currentPeriodEnd !== undefined ? { currentPeriodEnd } : {}),
         ...(startedAt !== undefined ? { startedAt } : {}),
         ...(status === 'active' ? { canceledAt: null, cancelAt: null } : {}),
+        ...(pendienteDePago !== undefined ? { pendienteDePago } : {}),
       },
       create: {
         userId,
@@ -967,11 +973,12 @@ export class AdminService {
         status,
         startedAt: startedAt ?? new Date(),
         currentPeriodEnd: currentPeriodEnd ?? null,
+        pendienteDePago: pendienteDePago ?? false,
       },
       include: { plan: true },
     })
     this.log.log(
-      `Suscripción ${existing ? 'actualizada' : 'creada'} manualmente: user=${user.email} plan=${plan.id} status=${status} hasta=${sub.currentPeriodEnd?.toISOString() ?? '—'}`,
+      `Suscripción ${existing ? 'actualizada' : 'creada'} manualmente: user=${user.email} plan=${plan.id} status=${status} hasta=${sub.currentPeriodEnd?.toISOString() ?? '—'} pendienteDePago=${sub.pendienteDePago}`,
     )
 
     // Antes esto solo tocaba la suscripción y se daba por terminado. Como el

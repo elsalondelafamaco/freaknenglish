@@ -159,7 +159,25 @@ function DashboardPage() {
       <PageHeader eyebrowText={planEyebrow || undefined} title={`Hola, ${firstName}`} highlight={firstName} />
 
       {/* Avisos: amarillo = atención. Van antes de la clase solo si piden algo. */}
-      {daysLeeftOk(daysLeft) && sub?.autoDebit && (sub.autoDebitFailures ?? 0) < 3 ? (
+      {sub?.status === "active" && sub.pendienteDePago && !(sub.autoDebit && (sub.autoDebitFailures ?? 0) < 3) ? (
+        // Mes fiado sin débito que lo cubra: hay que pagarlo. El pago cubre el
+        // mes que ya está usando, no le suma otro.
+        <section aria-label="Tienes un pago pendiente" className={cn(cardPlain, "bg-brand-yellow-soft p-5 md:p-6")}>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-[15px] font-bold text-brand-ink">Tienes el mes actual pendiente de pago</div>
+              <p className="mt-1 text-sm text-brand-ink/80">
+                Te extendimos el plan
+                {end ? ` hasta el ${end.toLocaleDateString("es-CO", { day: "2-digit", month: "long" })}` : ""}. Tu pago cubre este
+                mes, sin perder tu horario ni tu profesor.
+              </p>
+            </div>
+            <a href="/checkout" className={cn(btnPrimaryAuto, "w-auto")}>
+              Pagar mi plan
+            </a>
+          </div>
+        </section>
+      ) : daysLeeftOk(daysLeft) && sub?.autoDebit && (sub.autoDebitFailures ?? 0) < 3 ? (
         // Con débito automático sano no hay nada que hacer: aviso tranquilo, sin amarillo.
         <section aria-label="Tu plan se renueva solo" className={cn(cardPlain, "p-5 md:p-6")}>
           <div className="text-[15px] font-bold text-brand-ink">

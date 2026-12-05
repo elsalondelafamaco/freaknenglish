@@ -165,6 +165,8 @@ export class AdminController {
       status?: 'pending' | 'active' | 'past_due' | 'canceled' | 'expired' | 'paused'
       currentPeriodEnd?: string | null
       startedAt?: string | null
+      /** Se le extendió sin pagar: el próximo pago cubre ese mes, no suma otro. */
+      pendienteDePago?: boolean
     },
   ) {
     return this.svc.setUserSubscription(id, body)

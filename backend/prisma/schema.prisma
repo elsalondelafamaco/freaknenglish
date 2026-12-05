@@ -218,6 +218,9 @@ model Subscription {
   cardLast4           String?          @map("card_last4")
   autoDebitFailures   Int              @default(0) @map("auto_debit_failures")
   nextChargeAttemptAt DateTime?        @map("next_charge_attempt_at")
+  // El admin le extendió el plan sin que hubiera pagado (se le fió el mes).
+  // El próximo pago aprobado CUBRE ese mes en vez de sumar otro encima.
+  pendienteDePago     Boolean          @default(false) @map("pendiente_de_pago")
   createdAt         DateTime           @default(now()) @map("created_at")
   updatedAt         DateTime           @updatedAt @map("updated_at")
 

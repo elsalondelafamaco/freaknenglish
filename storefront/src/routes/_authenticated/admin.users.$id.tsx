@@ -558,7 +558,10 @@ function AdminUserDetail() {
                 </Row>
                 <Row k="Activa hasta">
                   {sub.currentPeriodEnd ? (
-                    new Date(sub.currentPeriodEnd).toLocaleDateString("es-CO")
+                    <>
+                      {new Date(sub.currentPeriodEnd).toLocaleDateString("es-CO")}
+                      {sub.pendienteDePago ? <ChipEstado atencion className="ml-2">Pendiente de pago</ChipEstado> : null}
+                    </>
                   ) : sub.status === "active" ? (
                     // El mes no arranca hasta que tenga profesor asignado.
                     <span className="font-bold text-brand-ink">
@@ -1310,6 +1313,7 @@ function SubscriptionEditor({
   const [endDate, setEndDate] = useState<string>(
     sub?.currentPeriodEnd ? aFechaBogota(sub.currentPeriodEnd) : "",
   );
+  const [pendienteDePago, setPendienteDePago] = useState<boolean>(sub?.pendienteDePago === true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
@@ -1326,7 +1330,8 @@ function SubscriptionEditor({
     setPlanId(sub?.planId ?? "");
     setStatus(sub?.status ?? "active");
     setEndDate(sub?.currentPeriodEnd ? aFechaBogota(sub.currentPeriodEnd) : "");
-  }, [sub?.planId, sub?.status, sub?.currentPeriodEnd]);
+    setPendienteDePago(sub?.pendienteDePago === true);
+  }, [sub?.planId, sub?.status, sub?.currentPeriodEnd, sub?.pendienteDePago]);
 
   async function onSave(e: React.FormEvent) {
     e.preventDefault();
@@ -1338,6 +1343,7 @@ function SubscriptionEditor({
         planId,
         status: status as any,
         currentPeriodEnd: endDate || null,
+        pendienteDePago: status === "active" && pendienteDePago,
       });
       // Ampliar el plan también rehace el horario. Decirlo importa: antes salía
       // un "guardado" mudo y nadie sabía si al alumno le habían vuelto las
@@ -1366,7 +1372,8 @@ function SubscriptionEditor({
     <Card title={sub ? "Modificar suscripción (manual)" : "Activar plan manualmente"}>
       <p className="mb-4 text-xs text-brand-ink/70">
         Para estudiantes que pagan por fuera de Wompi: define el plan y hasta qué
-        fecha queda activo. Un pago Wompi posterior extiende desde esa fecha.
+        fecha queda activo. Un pago Wompi posterior extiende desde esa fecha, salvo
+        que lo marques como pendiente de pago.
       </p>
       <form onSubmit={onSave} className="grid gap-4 md:grid-cols-3">
         <Field label="Plan">
@@ -1412,6 +1419,24 @@ function SubscriptionEditor({
             className="w-full px-3 py-2 text-sm min-h-11 border-2 border-brand-ink bg-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-ink focus-visible:ring-[6px] focus-visible:ring-brand-yellow"
           />
         </Field>
+        {/* Mes fiado: se le extiende sin que haya pagado. Su próximo pago cubre
+            este mes en vez de sumarle otro encima. */}
+        {status === "active" ? (
+          <label className="md:col-span-3 flex min-h-11 cursor-pointer items-start gap-3 border-2 border-brand-ink bg-white p-3">
+            <input
+              type="checkbox"
+              checked={pendienteDePago}
+              onChange={(e) => setPendienteDePago(e.target.checked)}
+              className="mt-0.5 size-5 shrink-0 accent-brand-ink focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
+            />
+            <span className="text-sm text-brand-ink">
+              <b>Pendiente de pago</b>
+              <span className="block text-xs text-brand-ink/70">
+                Le extendiste el plan sin que haya pagado. Cuando pague, su pago cubre este mes y no se le suma otro.
+              </span>
+            </span>
+          </label>
+        ) : null}
         <div className="md:col-span-3 flex items-center justify-end gap-3">
           {error ? <p className="text-xs text-red-700">{error}</p> : null}
           {ok ? (
@@ -1745,6 +1770,8 @@ function adaptAdminSubscription(s: any): Subscription | null {
     cardLast4: s.cardLast4 ?? null,
     autoDebitFailures: s.autoDebitFailures ?? 0,
     nextChargeAttemptAt: s.nextChargeAttemptAt ?? null,
+    // Sin esto el formulario arrancaba con la casilla vacía y guardar borraba la marca.
+    pendienteDePago: s.pendienteDePago === true,
   };
 }
 

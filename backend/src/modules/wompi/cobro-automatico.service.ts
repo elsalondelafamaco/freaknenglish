@@ -40,8 +40,8 @@ export class CobroAutomaticoService {
 
   /**
    * Cobra a quien le toca: débito activo, vence en las próximas 24 h (o ya
-   * venció hace poco y toca un reintento), con menos de 3 rechazos seguidos y
-   * sin reintento programado a futuro.
+   * venció hace poco y toca un reintento) o tiene el mes pendiente de pago, con
+   * menos de 3 rechazos seguidos y sin reintento programado a futuro.
    */
   async cobrarDebitosAutomaticos(): Promise<Record<Resultado, number>> {
     const ahora = new Date()
@@ -50,10 +50,20 @@ export class CobroAutomaticoService {
       where: {
         autoDebit: true,
         wompiPaymentSourceId: { not: null },
-        currentPeriodEnd: { not: null, lte: new Date(ahora.getTime() + DIA), gte: new Date(ahora.getTime() - DIAS_GRACIA_REINTENTO * DIA) },
         status: { in: ['active', 'expired'] },
         autoDebitFailures: { lt: MAX_FALLOS_DEBITO },
-        OR: [{ nextChargeAttemptAt: null }, { nextChargeAttemptAt: { lte: ahora } }],
+        AND: [
+          {
+            OR: [
+              // Le toca por fecha: vence en las próximas 24 h o venció hace poco.
+              { currentPeriodEnd: { not: null, lte: new Date(ahora.getTime() + DIA), gte: new Date(ahora.getTime() - DIAS_GRACIA_REINTENTO * DIA) } },
+              // Mes fiado: el admin le extendió el plan sin pagar. Se le cobra ya
+              // (ese pago cubre el mes que está usando, no suma otro).
+              { pendienteDePago: true, status: 'active' },
+            ],
+          },
+          { OR: [{ nextChargeAttemptAt: null }, { nextChargeAttemptAt: { lte: ahora } }] },
+        ],
         user: { deletedAt: null, disabledAt: null, role: 'student' },
       },
       include: { plan: true, user: true },

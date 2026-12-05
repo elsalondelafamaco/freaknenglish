@@ -1022,6 +1022,8 @@ export const adminApi = {
       status?: "pending" | "active" | "past_due" | "canceled" | "expired" | "paused";
       currentPeriodEnd?: string | null;
       startedAt?: string | null;
+      /** Se le extendió sin pagar: su próximo pago cubre ese mes, no suma otro. */
+      pendienteDePago?: boolean;
     },
   ) => apiPatch<any>(`/admin/users/${id}/subscription`, body),
   /**

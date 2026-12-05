@@ -39,6 +39,23 @@ export class SubscriptionsService {
       })
     }
 
+    // Mes fiado: el admin ya le extendió el plan sin que pagara. Este pago CUBRE
+    // ese mes; sumarle otro encima le regalaba un mes (le pasó a una alumna que
+    // pagó con débito automático después de la extensión). Solo si el mes fiado
+    // sigue corriendo: si ya se venció sin pagar, el pago da un mes desde hoy,
+    // como cualquier plan vencido.
+    if (
+      existing?.pendienteDePago &&
+      existing.status === 'active' &&
+      existing.currentPeriodEnd &&
+      existing.currentPeriodEnd > now
+    ) {
+      return this.prisma.subscription.update({
+        where: { userId },
+        data: { status: SubscriptionStatus.active, planId, pendienteDePago: false, canceledAt: null, cancelAt: null },
+      })
+    }
+
     // Renovación anticipada: el nuevo mes se concatena al período vigente.
     const base =
       existing?.status === 'active' && existing.currentPeriodEnd && existing.currentPeriodEnd > now
@@ -47,7 +64,7 @@ export class SubscriptionsService {
     const nextPeriodEnd = new Date(base.getTime() + 30 * 24 * 60 * 60 * 1000)
     return this.prisma.subscription.upsert({
       where: { userId },
-      update: { status: SubscriptionStatus.active, planId, startedAt: now, currentPeriodEnd: nextPeriodEnd, canceledAt: null, cancelAt: null },
+      update: { status: SubscriptionStatus.active, planId, startedAt: now, currentPeriodEnd: nextPeriodEnd, canceledAt: null, cancelAt: null, pendienteDePago: false },
       create: { userId, planId, status: SubscriptionStatus.active, startedAt: now, currentPeriodEnd: nextPeriodEnd },
     })
   }

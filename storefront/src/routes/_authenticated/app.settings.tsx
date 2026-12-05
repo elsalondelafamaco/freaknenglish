@@ -236,7 +236,25 @@ function SettingsPage() {
           <div className="mt-4 flex flex-col gap-1">
             {/* Con débito automático al día no hay nada que renovar a mano: se
                 cobra solo. Si ya falló 3 veces, vuelve el botón de siempre. */}
-            {sub.status === "active" && sub.autoDebit === true && (sub.autoDebitFailures ?? 0) < 3 ? (
+            {sub.status === "active" && sub.pendienteDePago ? (
+              // Mes fiado: ya lo está usando y falta pagarlo. Con débito sano se
+              // cobra solo; si no, que pague (el pago cubre este mes, no suma otro).
+              <div className="border-2 border-brand-ink bg-brand-yellow-soft p-3">
+                <p className="text-sm font-bold text-brand-ink">Tienes el mes actual pendiente de pago</p>
+                {sub.autoDebit === true && (sub.autoDebitFailures ?? 0) < 3 ? (
+                  <p className="mt-1 text-sm text-brand-ink/80">Lo cobraremos a tu tarjeta en las próximas horas. No tienes que hacer nada.</p>
+                ) : (
+                  <>
+                    <p className="mt-1 text-sm text-brand-ink/80">
+                      Tu pago cubre el mes que ya estás usando, hasta la fecha de arriba.
+                    </p>
+                    <a href="/checkout" className={cn(btnPrimaryAuto, "mt-3")}>
+                      Pagar mi plan
+                    </a>
+                  </>
+                )}
+              </div>
+            ) : sub.status === "active" && sub.autoDebit === true && (sub.autoDebitFailures ?? 0) < 3 ? (
               <p className="text-sm text-brand-ink/80">Se renueva solo con tu débito automático. No tienes que hacer nada.</p>
             ) : puedeRenovar ? (
               <a href="/checkout" className={btnPrimaryAuto}>

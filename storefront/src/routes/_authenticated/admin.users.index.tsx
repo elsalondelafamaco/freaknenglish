@@ -129,7 +129,16 @@ function AdminCRM() {
                   </td>
                   <td className={`${td} capitalize`}>{u.englishLevel ?? "—"}</td>
                   <td className={td}>{u.subscription?.plan?.name ?? "—"}</td>
-                  <td className={td}>{u.subscription ? <StatusBadge status={u.subscription.status} /> : <span className="text-brand-ink/70">—</span>}</td>
+                  <td className={td}>
+                    {u.subscription ? (
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <StatusBadge status={u.subscription.status} />
+                        {u.subscription.pendienteDePago ? <ChipEstado atencion>Pendiente de pago</ChipEstado> : null}
+                      </span>
+                    ) : (
+                      <span className="text-brand-ink/70">—</span>
+                    )}
+                  </td>
                   <td className={`${td} text-right`}>
                     <Link
                       to="/admin/users/$id"

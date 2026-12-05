@@ -78,7 +78,13 @@ function CheckoutSelect() {
           <Logo className="h-8 w-auto" />
         </Link>
 
-        {renovacionAnticipada ? (
+        {renovacionAnticipada && sub?.pendienteDePago ? (
+          // Mes fiado: este pago cubre el mes que ya está usando, no suma otro.
+          <div className="mt-4 border-2 border-brand-ink bg-brand-yellow-soft px-4 py-3 text-sm text-brand-ink">
+            <strong>Pago pendiente:</strong> este pago cubre el mes que ya estás usando (hasta el{" "}
+            {end!.toLocaleDateString("es-CO", { day: "2-digit", month: "long" })}) — conservas tu horario y profesor.
+          </div>
+        ) : renovacionAnticipada ? (
           <div className="mt-4 border-2 border-brand-ink bg-brand-yellow-soft px-4 py-3 text-sm text-brand-ink">
             <strong>Renovación anticipada:</strong> tu nuevo mes empieza cuando termine el actual
             ({end!.toLocaleDateString("es-CO", { day: "2-digit", month: "long" })}) — conservas tu horario y profesor.

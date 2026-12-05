@@ -82,6 +82,8 @@ export interface Subscription {
   autoDebitFailures?: number;
   /** Cuándo se reintenta el cobro tras un rechazo; null si no hay reintento. */
   nextChargeAttemptAt?: string | null;
+  /** Se le extendió el plan sin pagar: su próximo pago cubre ese mes. */
+  pendienteDePago?: boolean;
 }
 
 export interface Session {

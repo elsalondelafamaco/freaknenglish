@@ -6,6 +6,7 @@ import { assertDentroDeLaVentana } from '../scheduling/class-window'
 import { assertSinCruce } from '../scheduling/class-clash'
 import { LearningService } from '../learning/learning.service'
 import { StorageService } from '../storage/storage.service'
+import { claseEnCongelamiento } from '../../common/congelamiento'
 
 @Injectable()
 export class TeachersService {
@@ -445,7 +446,14 @@ export class TeachersService {
       this.prisma.class.findMany({
         where: { teacherId, startsAt: { gte: from, lt: to } },
         include: {
-          student: { select: { id: true, fullName: true, meetingUrl: true, subscription: { select: { status: true } } } },
+          student: {
+            select: {
+              id: true,
+              fullName: true,
+              meetingUrl: true,
+              subscription: { select: { status: true, pausedAt: true, pausedFrom: true, pausedUntil: true } },
+            },
+          },
         },
         orderBy: { startsAt: 'asc' },
       }),
@@ -471,7 +479,10 @@ export class TeachersService {
           // Plan congelado: la clase sigue ahí y la hora sigue siendo suya, pero
           // el estudiante no viene. Se marca aparte de `paymentActive` para que
           // el calendario no lo lea como una alerta de cobro: no debe nada.
-          planCongelado: c.student.subscription?.status === 'paused',
+          // Solo las clases que caen DENTRO del congelamiento: antes se pintaban
+          // todas las del estudiante (las ya dadas de meses atrás y las de
+          // después del regreso) y confundían al profe.
+          planCongelado: claseEnCongelamiento(c.startsAt, c.student.subscription),
         },
       })),
       absences,

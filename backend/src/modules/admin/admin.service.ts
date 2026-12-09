@@ -17,19 +17,13 @@ import { esZonaValida } from '../../common/zona-horaria'
 import { AuthService, IMPERSONATION_TTL } from '../auth/auth.service'
 import { validateQuestion } from '../learning/checkpoint-questions'
 import { hashDeContenido, slidesDeHtml } from '../learning/content-sync.service'
+import { fechaDeCongelamiento, inicioDelCongelamiento } from '../../common/congelamiento'
 
 /**
  * Motivo de las clases que cayeron dentro de un congelamiento: eran el cupo
  * guardado, no clases dadas. No cuentan para nómina ni como tomadas.
  */
 export const MOTIVO_PLAN_CONGELADO = 'plan_congelado'
-
-/** Fecha del formulario ("2026-10-15") a Date; vacío o inválida devuelven null. */
-function aFecha(valor?: string | null): Date | null {
-  if (!valor) return null
-  const d = new Date(valor)
-  return Number.isNaN(d.getTime()) ? null : d
-}
 
 @Injectable()
 export class AdminService {
@@ -1089,8 +1083,9 @@ export class AdminService {
     if (sub.status === 'paused') throw new BadRequestException('El plan ya está pausado')
 
     const ahora = new Date()
-    const desde = aFecha(opciones.desde) ?? ahora
-    const hasta = aFecha(opciones.hasta)
+    // Días de Colombia: "desde el 9" es desde la medianoche del 9 en Bogotá.
+    const desde = fechaDeCongelamiento(opciones.desde) ?? ahora
+    const hasta = fechaDeCongelamiento(opciones.hasta)
     if (hasta && hasta <= desde) {
       throw new BadRequestException('La fecha de fin tiene que ser posterior a la de inicio')
     }
@@ -1462,7 +1457,7 @@ export class AdminService {
     // no se confundan con otras cancelaciones. También se corrigen las que el
     // tick alcanzó a validar solo justo antes de pausar; las que el profe validó
     // a mano se respetan (sí se dieron).
-    const clasesDeLaPausa = await this.cancelarClasesDeLaPausa(userId, sub.pausedFrom ?? sub.pausedAt, now)
+    const clasesDeLaPausa = await this.cancelarClasesDeLaPausa(userId, inicioDelCongelamiento(sub), now)
 
     const updated = await this.prisma.subscription.update({
       where: { userId },

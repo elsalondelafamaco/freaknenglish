@@ -12,6 +12,7 @@ import { useRastrearUnaVez } from "@/lib/meta-pixel";
 import { usePromos } from "@/lib/domain/use-promos";
 import { mejorPromo } from "@/lib/domain/promos";
 import { PromoBadge, preciosParaMostrar } from "@/components/site/PromoBadge";
+import { supportWhatsAppUrl } from "@/components/app/PlatformError";
 
 export const Route = createFileRoute("/checkout/")({
   head: () => ({ meta: [{ title: "Elige tu plan — FreaknEnglish" }] }),
@@ -52,7 +53,14 @@ function CheckoutSelect() {
   );
 
   const trm = q.data?.trm?.valueCop ?? 0;
-  const plans = (q.data?.plans ?? []).filter((p: any) => p.isActive !== false);
+  const activos = (q.data?.plans ?? []).filter((p: any) => p.isActive !== false);
+  // Quien renueva (ya tiene profe y horario) solo ve SU plan. Cambiar de plan al
+  // pagar deja de ser renovación y el sistema le asigna otro profe al instante;
+  // la gente lo hacía sin saberlo. El cambio se pide por WhatsApp. El servidor
+  // también lo bloquea, esto es para no ofrecer lo que no se puede.
+  const soloSuPlan = esRenovacion && !!sub?.planId;
+  const plans = soloSuPlan ? activos.filter((p: any) => p.id === sub.planId) : activos;
+  const cambioDePlanUrl = supportWhatsAppUrl("Hola, quiero cambiar mi plan de FreaknEnglish.");
   // Con tres o más planes arranca marcado el del medio (la intensidad que
   // suele elegirse); así "Elegir mi horario" nunca nace apagado.
   const elegido: any =
@@ -91,23 +99,48 @@ function CheckoutSelect() {
           </div>
         ) : null}
 
-        <header className="mt-5 max-w-2xl">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-ink/70">Paso 1 de 3 · Elige tu plan</p>
-          <h1 className="mt-2 font-display text-[32px] font-extrabold uppercase leading-[1.02] tracking-[-0.02em] text-brand-ink md:text-[52px]">
-            Escoge tu <span className="marker-highlight">intensidad</span> y empieza ya
-          </h1>
-          <p className="mt-3 text-[15px] text-brand-ink/80">
-            Puedes cambiar o cancelar cuando quieras.
-          </p>
-        </header>
+        {soloSuPlan ? (
+          <header className="mt-5 max-w-2xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-ink/70">Paso 1 de 3 · Tu plan</p>
+            <h1 className="mt-2 font-display text-[32px] font-extrabold uppercase leading-[1.02] tracking-[-0.02em] text-brand-ink md:text-[52px]">
+              Renueva tu <span className="marker-highlight">plan</span>
+            </h1>
+            <p className="mt-3 text-[15px] text-brand-ink/80">
+              Sigues con tu mismo profe y tu mismo horario. ¿Quieres cambiar de plan?{" "}
+              <a href={cambioDePlanUrl} target="_blank" rel="noreferrer" className={`font-bold text-brand-ink underline underline-offset-2 ${focusRing}`}>
+                Escríbenos por WhatsApp
+              </a>{" "}
+              y te ayudamos sin que pierdas a tu profe.
+            </p>
+          </header>
+        ) : (
+          <header className="mt-5 max-w-2xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-ink/70">Paso 1 de 3 · Elige tu plan</p>
+            <h1 className="mt-2 font-display text-[32px] font-extrabold uppercase leading-[1.02] tracking-[-0.02em] text-brand-ink md:text-[52px]">
+              Escoge tu <span className="marker-highlight">intensidad</span> y empieza ya
+            </h1>
+            <p className="mt-3 text-[15px] text-brand-ink/80">
+              Puedes cambiar o cancelar cuando quieras.
+            </p>
+          </header>
+        )}
 
-        {/* Se espera también a saber si renueva: si no, el botón nace
-            apuntando al selector de horario y el estudiante llega allí antes de
-            que la respuesta corrija el destino. */}
-        {q.isLoading || cargandoRenovacion ? (
+        {/* Se espera también a saber si renueva (y cuál es su plan): si no, el
+            botón nace apuntando al selector de horario, o con todos los planes,
+            antes de que la respuesta corrija el destino. */}
+        {q.isLoading || cargandoRenovacion || (!!user && subQ.isLoading) ? (
           <p role="status" className="mt-8 inline-flex items-center gap-2 text-sm font-semibold text-brand-ink/80">
             <Loader2 className="size-4 animate-spin" aria-hidden /> Cargando planes…
           </p>
+        ) : soloSuPlan && plans.length === 0 ? (
+          // Su plan ya no se vende: no se le ofrece otro aquí (cambiaría de profe).
+          <div className="mt-7 max-w-md border-2 border-brand-ink bg-white p-5 text-sm text-brand-ink">
+            <p className="font-bold">Tu plan ya no está disponible para renovar en línea.</p>
+            <p className="mt-1 text-brand-ink/80">Escríbenos y te ayudamos a pasarte a otro sin perder a tu profe ni tu horario.</p>
+            <a href={cambioDePlanUrl} target="_blank" rel="noreferrer" className={`${btnPrimary} mt-4`}>
+              Escribir por WhatsApp
+            </a>
+          </div>
         ) : (
           <>
             <div

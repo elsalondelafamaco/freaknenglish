@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
 import * as crypto from 'crypto'
 import * as argon2 from 'argon2'
 import { PrismaService } from '../../prisma/prisma.service'
@@ -83,6 +83,18 @@ export class CheckoutService {
     // la semana pagando 5. Ahí sí toca elegir las horas nuevas, y ahora el
     // selector ya le habla en su hora, que era lo que fallaba.
     const propias = buyer?.id ? await this.slots.slotsOfStudent(buyer.id) : []
+
+    // Quien ya tiene profe y horario solo puede renovar SU plan desde aquí.
+    // Cambiar a otro plan al pagar deja de ser renovación y el sistema le asigna
+    // otro profe al instante; la gente lo hacía sin saberlo y después no había
+    // vuelta. El cambio de plan se pide por WhatsApp y lo hace el admin.
+    const planActual = buyer?.subscription?.planId
+    if (buyer?.assignedTeacherId && propias.length > 0 && planActual && planActual !== plan.id) {
+      throw new BadRequestException(
+        'Desde aquí solo puedes renovar tu plan actual. Si quieres cambiar de plan, escríbenos por WhatsApp y te ayudamos sin que pierdas tu profe ni tu horario.',
+      )
+    }
+
     const esRenovacion = esRenovacionDe(buyer, propias.length, plan.daysPerWeek)
 
     // Promoción: se decide en el servidor con el estado real (renovación o no) y

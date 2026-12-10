@@ -107,8 +107,8 @@ BEGIN;
 UPDATE lessons
    SET content_html = replace(content_html, '${OLD_PUBLIC_BASE}', '${NEW_PUBLIC_BASE}')
  WHERE content_html LIKE '%${OLD_PUBLIC_BASE}%'
-   AND content_source_hash IS NOT NULL
-   AND encode(sha256(convert_to(content_html, 'UTF8')), 'hex') <> content_source_hash;
+   AND (content_source_hash IS NULL
+        OR encode(sha256(convert_to(content_html, 'UTF8')), 'hex') <> content_source_hash);
 
 DO \$\$
 DECLARE r record; n bigint;

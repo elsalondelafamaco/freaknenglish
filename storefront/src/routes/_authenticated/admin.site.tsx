@@ -7,6 +7,10 @@ import { adminApi, type SiteFaq } from "@/lib/api/endpoints";
 import { DEFAULT_FAQS, DEFAULT_SITE_CONTENT, MEDIA_SLOTS } from "@/lib/site-content";
 import { Cargando, EstadoError, PageHeader, focusRing } from "@/components/app/AppUi";
 import { inputBase } from "@/components/teacher/TeacherUi";
+import { imagenAWebp, miniaturaDeVideo } from "@/lib/media-tools";
+
+/** Arriba de esto un video de la home pesa demasiado para celulares (y para la factura). */
+const VIDEO_PESADO_MB = 15;
 
 export const Route = createFileRoute("/_authenticated/admin/site")({
   head: () => ({ meta: [{ title: "Contenido del sitio — Admin Freakn'" }] }),
@@ -35,7 +39,7 @@ function AdminSite() {
   );
 }
 
-/** Sube el archivo a MinIO con clave estable `site/<slot>` y devuelve la URL pública versionada. */
+/** Sube el archivo al storage con clave estable `site/<slot>` y devuelve la URL pública versionada. */
 async function uploadSiteAsset(slot: string, file: File): Promise<string> {
   const sig = await adminApi.signSiteUpload({ filename: file.name, contentType: file.type, siteSlot: slot });
   const put = await fetch(sig.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
@@ -57,7 +61,7 @@ function MediaCard({
       <h3 className="font-display text-[18px] font-extrabold uppercase leading-tight tracking-[-0.01em] text-brand-ink">Imágenes y videos</h3>
       <p className="text-xs text-brand-ink/70">
         Cada recurso indica dónde aparece en la home. Reemplazar un archivo mantiene la misma URL
-        (MinIO) — el cambio se ve de inmediato. Los slots de video sin archivo no muestran botón de
+        (storage) — el cambio se ve de inmediato. Los slots de video sin archivo no muestran botón de
         play en la home.
       </p>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -65,6 +69,7 @@ function MediaCard({
           <MediaSlotRow
             key={slot.id}
             slot={slot}
+            overrides={overrides}
             currentUrl={overrides[slot.id]}
             testimonial={testimonials[slot.id]}
           />
@@ -76,10 +81,12 @@ function MediaCard({
 
 function MediaSlotRow({
   slot,
+  overrides,
   currentUrl,
   testimonial,
 }: {
   slot: (typeof MEDIA_SLOTS)[number];
+  overrides: Record<string, string>;
   currentUrl?: string;
   testimonial?: { name?: string; role?: string };
 }) {
@@ -94,9 +101,26 @@ function MediaSlotRow({
     if (!file) return;
     setBusy(true);
     try {
-      const url = await uploadSiteAsset(slot.id, file);
-      await adminApi.updateSiteContent({ media: { [slot.id]: url } });
+      const optimizado = slot.kind === "image" ? await imagenAWebp(file) : file;
+      const url = await uploadSiteAsset(slot.id, optimizado);
+      const media: Record<string, string> = { [slot.id]: url };
+
+      // Video nuevo sin foto propia en su slot de imagen: se genera sola una
+      // miniatura WebP. Así la home nunca usa el video como miniatura (eso
+      // descargaba el video entero en cada visita desde iPhone).
+      const slotImagen = slot.kind === "video" ? slot.id.replace(/-video$/, "-image") : null;
+      if (slotImagen && slotImagen !== slot.id && MEDIA_SLOTS.some((s) => s.id === slotImagen) && !overrides[slotImagen]) {
+        const mini = await miniaturaDeVideo(file);
+        if (mini) media[slotImagen] = await uploadSiteAsset(slotImagen, mini);
+      }
+
+      await adminApi.updateSiteContent({ media });
       toast.success(`${slot.label} actualizado`);
+      if (slot.kind === "video" && file.size > VIDEO_PESADO_MB * 1024 * 1024) {
+        toast.warning(
+          `El video pesa ${Math.round(file.size / 1024 / 1024)} MB. Para la home conviene exportarlo en 720p y que pese menos de ${VIDEO_PESADO_MB} MB: carga más rápido en celular y cuesta menos.`,
+        );
+      }
       qc.invalidateQueries({ queryKey: [...QK] });
       qc.invalidateQueries({ queryKey: ["site-content"] });
     } catch (e: any) {
@@ -126,7 +150,7 @@ function MediaSlotRow({
       <div className="size-20 shrink-0 overflow-hidden border border-brand-ink/25 bg-brand-cream-soft">
         {effective ? (
           slot.kind === "video" ? (
-            <video src={effective} muted playsInline className="h-full w-full object-cover" />
+            <video src={effective} muted playsInline preload="metadata" className="h-full w-full object-cover" />
           ) : (
             <img src={effective} alt={slot.label} className="h-full w-full object-cover" />
           )

@@ -10,6 +10,8 @@ import {
   HeadBucketCommand,
   CreateBucketCommand,
   PutBucketPolicyCommand,
+  PutBucketCorsCommand,
+  GetObjectCommand,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { randomUUID } from 'node:crypto'
@@ -51,12 +53,32 @@ export class StorageService implements OnModuleInit {
   private readonly publicBase =
     process.env.S3_PUBLIC_URL ?? `${process.env.S3_ENDPOINT}/${this.bucket}`
   private readonly ttl = Number(process.env.S3_SIGNED_URL_TTL ?? 900)
+  /**
+   * `true` cuando el bucket NO es de lectura pública (Railway Storage Buckets).
+   * Entonces `publicBase` apunta a `GET /api/v1/files/<key>` del backend, que
+   * redirige a una URL firmada del bucket: el archivo sale directo del bucket
+   * (sin egress del backend) y la URL guardada en la base nunca caduca.
+   */
+  readonly privateBucket = (process.env.S3_PRIVATE_BUCKET ?? 'false') === 'true'
+  /**
+   * Bases de URL antiguas (separadas por coma) que también se reconocen como
+   * nuestras, p.ej. la URL pública de MinIO de antes de migrar al bucket.
+   */
+  private readonly legacyBases = (process.env.S3_LEGACY_PUBLIC_URLS ?? '')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
 
   constructor() {
     this.client = new S3Client({
       region: process.env.S3_REGION ?? 'us-east-1',
       endpoint: process.env.S3_ENDPOINT,
       forcePathStyle: (process.env.S3_FORCE_PATH_STYLE ?? 'true') === 'true',
+      // Proveedores S3-compatibles (MinIO, Railway Buckets): checksums solo
+      // cuando la operación los exige, para que las URLs firmadas (subidas
+      // desde el navegador y lecturas) no lleven cabeceras que no soportan.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
       credentials: {
         accessKeyId: process.env.S3_ACCESS_KEY ?? '',
         secretAccessKey: process.env.S3_SECRET_KEY ?? '',
@@ -76,6 +98,10 @@ export class StorageService implements OnModuleInit {
   }
 
   private async ensureBucket(): Promise<void> {
+    if (this.privateBucket) {
+      await this.ensureCors()
+      return
+    }
     try {
       try {
         await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }))
@@ -107,6 +133,82 @@ export class StorageService implements OnModuleInit {
         `No se pudo preparar el bucket "${this.bucket}" (se reintentará en el próximo arranque): ${(err as Error).message}`,
       )
     }
+  }
+
+  /**
+   * Bucket privado: el navegador sube directo al bucket con la URL firmada,
+   * así que el bucket necesita CORS para los orígenes del sitio. Idempotente
+   * y sin bloquear el arranque.
+   */
+  private async ensureCors(): Promise<void> {
+    const origins = (process.env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (origins.length === 0) return
+    try {
+      await this.client.send(
+        new PutBucketCorsCommand({
+          Bucket: this.bucket,
+          CORSConfiguration: {
+            CORSRules: [
+              {
+                AllowedOrigins: origins,
+                AllowedMethods: ['GET', 'HEAD', 'PUT', 'POST'],
+                AllowedHeaders: ['*'],
+                ExposeHeaders: ['ETag', 'Content-Length', 'Content-Range', 'Accept-Ranges'],
+                MaxAgeSeconds: 3600,
+              },
+            ],
+          },
+        }),
+      )
+      this.logger.log(`CORS del bucket "${this.bucket}" listo (${origins.length} orígenes).`)
+    } catch (err) {
+      this.logger.warn(`No se pudo aplicar CORS al bucket "${this.bucket}": ${(err as Error).message}`)
+    }
+  }
+
+  /**
+   * URL firmada de LECTURA para una clave. La fecha de firma se redondea al
+   * inicio del día (UTC) y dura 7 días, así que durante el día la URL es
+   * idéntica entre peticiones y el navegador la puede cachear.
+   */
+  async presignGet(storageKey: string): Promise<string> {
+    const hoy = new Date()
+    hoy.setUTCHours(0, 0, 0, 0)
+    const cmd = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: storageKey,
+      // Una hora: si el admin reemplaza un asset con la misma clave, se ve pronto.
+      ResponseCacheControl: 'public, max-age=3600',
+    })
+    return getSignedUrl(this.client, cmd, { expiresIn: 7 * 24 * 3600, signingDate: hoy })
+  }
+
+  /**
+   * Si `url` es de nuestro storage (base actual o una antigua), devuelve la
+   * clave del objeto; si es externa, `null`.
+   */
+  keyFromUrl(url: string): string | null {
+    const limpia = url.split('#')[0].split('?')[0]
+    for (const base of [this.publicBase.replace(/\/+$/, ''), ...this.legacyBases]) {
+      if (limpia.startsWith(`${base}/`)) {
+        const key = decodeURIComponent(limpia.slice(base.length + 1))
+        return key || null
+      }
+    }
+    return null
+  }
+
+  /**
+   * URL directa para servir un archivo nuestro: con bucket privado, la URL
+   * firmada; con bucket público, la URL tal cual.
+   */
+  async readUrl(url: string): Promise<string> {
+    if (!this.privateBucket) return url
+    const key = this.keyFromUrl(url)
+    return key ? this.presignGet(key) : url
   }
 
   async signUpload(input: SignUploadInput): Promise<SignUploadResult> {

@@ -2224,7 +2224,9 @@ export class AdminService {
   async siteMediaUrl(slot: string): Promise<string | null> {
     const { media } = await this.siteContent()
     const url = (media as Record<string, unknown>)[slot]
-    return typeof url === 'string' && url.trim() ? url : null
+    if (typeof url !== 'string' || !url.trim()) return null
+    // Bucket privado: directo a la URL firmada (sin pasar por /files → otro 302).
+    return this.storage.readUrl(url)
   }
 
   async siteContent() {

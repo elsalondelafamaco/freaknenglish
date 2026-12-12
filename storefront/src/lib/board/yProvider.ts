@@ -278,8 +278,10 @@ export function createPageProvider(pageId: string, user: { id: string; name: str
           avisarGuardado();
           return;
         }
-        // Corte de red, 500, servidor reiniciando: 2 s, 4 s, 8 s… hasta 1 min.
-        setTimeout(() => persistViaRest(updateB64, clientOpId, intento + 1), Math.min(60_000, 2000 * 2 ** intento));
+        // Corte de red, 500, servidor reiniciando: 1 s, 2 s, 4 s… con tope de
+        // 8 s. Antes el tope era 1 min y "Guardando…" se quedaba colgado justo
+        // cuando el profe más necesitaba que entrara.
+        setTimeout(() => persistViaRest(updateB64, clientOpId, intento + 1), Math.min(8_000, 1000 * 2 ** intento));
       });
   };
 

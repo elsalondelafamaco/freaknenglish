@@ -301,9 +301,15 @@ export function Toolbar({
           defaultValue={tamanoActual}
           className={`${SEL} w-12 text-center`}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            // Enter aplica y Esc cancela; en los dos casos el cursor vuelve a la
+            // hoja para seguir escribiendo. El blur aplica el tamaño (onBlur) y
+            // el foco se devuelve después del re-render, porque el campo se
+            // vuelve a montar al cambiar el tamaño y se llevaba el foco con él.
+            if (e.key === "Enter" || e.key === "Escape") {
               e.preventDefault();
-              fijarTamano(parseFloat(e.currentTarget.value));
+              if (e.key === "Escape") e.currentTarget.value = String(tamanoActual);
+              e.currentTarget.blur();
+              requestAnimationFrame(() => editor.commands.focus());
             }
           }}
           onBlur={(e) => {

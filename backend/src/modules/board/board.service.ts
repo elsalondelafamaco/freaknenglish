@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { PrismaService } from '../../prisma/prisma.service'
 import { StorageService } from '../storage/storage.service'
 import * as Y from 'yjs'
+import { Prisma } from '@prisma/client'
 
 /**
  * Tope de un update Yjs suelto. Estaba en 256 KB y era la causa de que los
@@ -471,29 +472,39 @@ export class BoardService {
     })
     if (!page) throw new NotFoundException()
     await this.ensureMember(page.boardId, input.userId)
-    const existing = await this.prisma.boardPageOp.findUnique({
-      where: { pageId_clientOpId: { pageId: input.pageId, clientOpId: input.clientOpId } },
+    // El número de orden (`seq`) se asigna con un candado por página. Antes se
+    // calculaba "último + 1" sin bloqueo: dos cambios que llegaban casi a la vez
+    // (escribir rápido, o profe y alumno a la vez) leían el mismo último número,
+    // el segundo chocaba con la restricción única y respondía 500. El navegador
+    // reintentaba con esperas de hasta 1 minuto y, si el profe salía antes, se
+    // perdía ese cambio y todo lo escrito después (dependía de él).
+    const op = await this.prisma.$transaction(async (tx) => {
+      await this.bloquearPagina(tx, input.pageId)
+      const existing = await tx.boardPageOp.findUnique({
+        where: { pageId_clientOpId: { pageId: input.pageId, clientOpId: input.clientOpId } },
+      })
+      if (existing) return existing
+      const last = await tx.boardPageOp.findFirst({
+        where: { pageId: input.pageId },
+        orderBy: { seq: 'desc' },
+        select: { seq: true },
+      })
+      const created = await tx.boardPageOp.create({
+        data: {
+          pageId: input.pageId,
+          userId: input.userId,
+          clientOpId: input.clientOpId,
+          seq: (last?.seq ?? 0) + 1,
+          update: input.update,
+        },
+      })
+      await tx.boardPage.update({
+        where: { id: input.pageId },
+        data: { updatedAt: new Date() },
+      })
+      return created
     })
-    if (existing) return existing
-    const last = await this.prisma.boardPageOp.findFirst({
-      where: { pageId: input.pageId },
-      orderBy: { seq: 'desc' },
-      select: { seq: true },
-    })
-    const seq = (last?.seq ?? 0) + 1
-    const op = await this.prisma.boardPageOp.create({
-      data: {
-        pageId: input.pageId,
-        userId: input.userId,
-        clientOpId: input.clientOpId,
-        seq,
-        update: input.update,
-      },
-    })
-    await this.prisma.boardPage.update({
-      where: { id: input.pageId },
-      data: { updatedAt: new Date() },
-    })
+    const seq = op.seq
     // Periodic snapshot: every N ops, collapse into yjsState.
     // Un update grande (un documento pegado) no espera turno: si se quedara
     // suelto en la lista de ops, cada carga de la página se lo bajaría entero
@@ -561,13 +572,11 @@ export class BoardService {
     await this.ensureMember(page.boardId, userId)
     // Replace page state with version bytes and clear ops → next join
     // returns this exact snapshot for every client.
-    await this.prisma.$transaction([
-      this.prisma.boardPage.update({
-        where: { id: v.pageId },
-        data: { yjsState: v.state },
-      }),
-      this.prisma.boardPageOp.deleteMany({ where: { pageId: v.pageId } }),
-    ])
+    await this.prisma.$transaction(async (tx) => {
+      await this.bloquearPagina(tx, v.pageId)
+      await tx.boardPage.update({ where: { id: v.pageId }, data: { yjsState: v.state } })
+      await tx.boardPageOp.deleteMany({ where: { pageId: v.pageId } })
+    })
     return { pageId: v.pageId, snapshot: Buffer.from(v.state).toString('base64') }
   }
 
@@ -576,27 +585,36 @@ export class BoardService {
    * anteriores para que la próxima carga sea O(1).
    */
   async snapshotPage(pageId: string) {
-    const page = await this.prisma.boardPage.findUnique({ where: { id: pageId } })
-    if (!page) return
-    const doc = new Y.Doc()
-    if (page.yjsState) Y.applyUpdate(doc, new Uint8Array(page.yjsState))
-    const ops = await this.prisma.boardPageOp.findMany({
-      where: { pageId },
-      orderBy: { seq: 'asc' },
-      select: { seq: true, update: true },
-    })
-    let maxSeq = 0
-    for (const o of ops) {
-      Y.applyUpdate(doc, new Uint8Array(o.update))
-      if (o.seq > maxSeq) maxSeq = o.seq
-    }
-    const merged = Buffer.from(Y.encodeStateAsUpdate(doc))
-    await this.prisma.$transaction([
-      this.prisma.boardPage.update({
-        where: { id: pageId },
-        data: { yjsState: merged },
-      }),
-      this.prisma.boardPageOp.deleteMany({ where: { pageId, seq: { lte: maxSeq } } }),
-    ])
+    // Con el mismo candado que los guardados: si un guardado entraba entre la
+    // lectura de las ops y el borrado, el borrado podía llevarse una op que
+    // todavía no estaba en el estado compactado (el seq vuelve a 1 al compactar).
+    await this.prisma.$transaction(
+      async (tx) => {
+        await this.bloquearPagina(tx, pageId)
+        const page = await tx.boardPage.findUnique({ where: { id: pageId } })
+        if (!page) return
+        const doc = new Y.Doc()
+        if (page.yjsState) Y.applyUpdate(doc, new Uint8Array(page.yjsState))
+        const ops = await tx.boardPageOp.findMany({
+          where: { pageId },
+          orderBy: { seq: 'asc' },
+          select: { seq: true, update: true },
+        })
+        let maxSeq = 0
+        for (const o of ops) {
+          Y.applyUpdate(doc, new Uint8Array(o.update))
+          if (o.seq > maxSeq) maxSeq = o.seq
+        }
+        const merged = Buffer.from(Y.encodeStateAsUpdate(doc))
+        await tx.boardPage.update({ where: { id: pageId }, data: { yjsState: merged } })
+        await tx.boardPageOp.deleteMany({ where: { pageId, seq: { lte: maxSeq } } })
+      },
+      { timeout: 30_000 },
+    )
+  }
+
+  /** Candado de transacción por página: serializa guardados y compactaciones. */
+  private async bloquearPagina(tx: Prisma.TransactionClient, pageId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${pageId}))`
   }
 }

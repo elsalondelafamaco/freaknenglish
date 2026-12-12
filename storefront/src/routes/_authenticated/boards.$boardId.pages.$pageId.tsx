@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import * as Y from "yjs";
-import { createFileRoute, useParams } from "@tanstack/react-router";
+import { createFileRoute, useBlocker, useParams } from "@tanstack/react-router";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -79,6 +79,17 @@ function BoardPage() {
       setProvider((actual) => (actual === p ? null : actual));
     };
   }, [pageId, user?.id]);
+
+  // Mientras diga "Guardando…" no se sale sin avisar: ni cambiando de página
+  // dentro de la app ni cerrando o recargando la pestaña. Lo que todavía no
+  // entró al servidor vive sólo en este navegador.
+  const sinGuardar = guardado.pendientes > 0;
+  useBlocker({
+    shouldBlockFn: () =>
+      !window.confirm("Todavía se está guardando lo último que escribiste. Si sales ahora, se puede perder. ¿Salir de todos modos?"),
+    enableBeforeUnload: () => sinGuardar,
+    disabled: !sinGuardar,
+  });
 
   // Un cambio que el servidor rechaza no se recupera solo: se avisa una vez,
   // fuerte, mientras el contenido todavía está en pantalla y se puede copiar.

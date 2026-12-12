@@ -943,8 +943,18 @@ export class AdminService {
     }
 
     const status = input.status ?? 'active'
-    const currentPeriodEnd = parseDate(input.currentPeriodEnd)
-    const startedAt = parseDate(input.startedAt)
+    let currentPeriodEnd = parseDate(input.currentPeriodEnd)
+    // El inicio es el COMIENZO del día en Colombia (el fin usa el final del día):
+    // un alumno que vuelve "el 15" tiene clase desde la primera hora del 15.
+    const startedAt =
+      input.startedAt && /^\d{4}-\d{2}-\d{2}$/.test(input.startedAt)
+        ? new Date(`${input.startedAt}T00:00:00-05:00`)
+        : parseDate(input.startedAt)
+    if (startedAt && Number.isNaN(startedAt.getTime())) throw new Error(`Fecha inválida: ${input.startedAt}`)
+    // Reinicio con fecha futura sin fin elegido: el mes corre desde el reinicio.
+    if (status === 'active' && startedAt && startedAt > new Date() && !currentPeriodEnd) {
+      currentPeriodEnd = new Date(startedAt.getTime() + 30 * 24 * 60 * 60 * 1000)
+    }
     // "Pendiente de pago" solo tiene sentido con el plan activo: es un mes que
     // se le dio sin pagar. Si no viene en el body, se deja como estaba.
     const pendienteDePago =
@@ -983,6 +993,23 @@ export class AdminService {
     // un pago.
     const reparacion = status === 'active' ? await this.reactivarHorario(userId) : null
 
+    // Alumno que vuelve con fecha de reinicio futura: ninguna clase antes de esa
+    // fecha. La generación ya respeta `startedAt`, pero quedaban las que tenía
+    // de antes (o las que `reactivarHorario` revive), y el admin tenía que esperar
+    // al día anterior para crearlo y no llenarle el calendario de clases que no
+    // se iban a dar. Se borran solo las futuras sin dar.
+    let clasesAntesDelInicio = 0
+    if (status === 'active' && sub.startedAt && sub.startedAt > new Date()) {
+      const borradas = await this.prisma.class.deleteMany({
+        where: {
+          studentId: userId,
+          status: { in: ['scheduled', 'rescheduled'] },
+          startsAt: { gte: new Date(), lt: sub.startedAt },
+        },
+      })
+      clasesAntesDelInicio = borradas.count
+    }
+
     // Y el reverso, que faltaba por completo: cancelar o dar por vencido un plan
     // dejaba la franja ocupada y las clases futuras pintadas en la agenda del
     // profesor. El único control que liberaba era "Congelar plan", que es otra
@@ -1001,6 +1028,7 @@ export class AdminService {
     return {
       ...sub,
       ...(reparacion ?? {}),
+      ...(clasesAntesDelInicio ? { clasesAntesDelInicio } : {}),
       ...(liberado ? { franjasLiberadas: liberado.franjas, clasesLiberadas: liberado.clases } : {}),
     }
   }

@@ -1314,6 +1314,7 @@ function SubscriptionEditor({
     sub?.currentPeriodEnd ? aFechaBogota(sub.currentPeriodEnd) : "",
   );
   const [pendienteDePago, setPendienteDePago] = useState<boolean>(sub?.pendienteDePago === true);
+  const [startDate, setStartDate] = useState<string>(sub?.startedAt ? aFechaBogota(sub.startedAt) : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
@@ -1331,7 +1332,20 @@ function SubscriptionEditor({
     setStatus(sub?.status ?? "active");
     setEndDate(sub?.currentPeriodEnd ? aFechaBogota(sub.currentPeriodEnd) : "");
     setPendienteDePago(sub?.pendienteDePago === true);
-  }, [sub?.planId, sub?.status, sub?.currentPeriodEnd, sub?.pendienteDePago]);
+    setStartDate(sub?.startedAt ? aFechaBogota(sub.startedAt) : "");
+  }, [sub?.planId, sub?.status, sub?.currentPeriodEnd, sub?.pendienteDePago, sub?.startedAt]);
+
+  // Al elegir el reinicio, el fin se corre a un mes después si quedaba antes
+  // (o vacío): así basta con poner la fecha en la que vuelve.
+  function cambiarInicio(valor: string) {
+    setStartDate(valor);
+    if (!valor) return;
+    const inicio = new Date(`${valor}T00:00:00-05:00`);
+    const fin = endDate ? new Date(`${endDate}T23:59:59-05:00`) : null;
+    if (!fin || fin <= inicio) {
+      setEndDate(aFechaBogota(new Date(inicio.getTime() + 30 * 86400000).toISOString()));
+    }
+  }
 
   async function onSave(e: React.FormEvent) {
     e.preventDefault();
@@ -1343,6 +1357,9 @@ function SubscriptionEditor({
         planId,
         status: status as any,
         currentPeriodEnd: endDate || null,
+        // Solo si se tocó: mandar el mismo inicio de siempre no cambia nada,
+        // pero así un plan sin fecha de inicio no recibe una por accidente.
+        ...(startDate ? { startedAt: startDate } : {}),
         pendienteDePago: status === "active" && pendienteDePago,
       });
       // Ampliar el plan también rehace el horario. Decirlo importa: antes salía
@@ -1353,6 +1370,7 @@ function SubscriptionEditor({
         franjas ? `${franjas} franja(s) reactivada(s)` : null,
         r?.clasesRevividas ? `${r.clasesRevividas} clase(s) recuperada(s)` : null,
         r?.clasesCreadas ? `${r.clasesCreadas} clase(s) generada(s)` : null,
+        r?.clasesAntesDelInicio ? `${r.clasesAntesDelInicio} clase(s) de antes del reinicio quitada(s)` : null,
         // Cancelar o dar por vencido suelta la plaza. Decirlo importa: es
         // exactamente lo que antes no pasaba y no había forma de notarlo.
         r?.franjasLiberadas ? `${r.franjasLiberadas} franja(s) liberada(s)` : null,
@@ -1373,9 +1391,10 @@ function SubscriptionEditor({
       <p className="mb-4 text-xs text-brand-ink/70">
         Para estudiantes que pagan por fuera de Wompi: define el plan y hasta qué
         fecha queda activo. Un pago Wompi posterior extiende desde esa fecha, salvo
-        que lo marques como pendiente de pago.
+        que lo marques como pendiente de pago. Si el alumno vuelve más adelante,
+        pon en "Empieza el" la fecha de reinicio: no se le crean clases antes.
       </p>
-      <form onSubmit={onSave} className="grid gap-4 md:grid-cols-3">
+      <form onSubmit={onSave} className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Field label="Plan">
           <select
             value={planId}
@@ -1411,6 +1430,14 @@ function SubscriptionEditor({
             </option>
           </select>
         </Field>
+        <Field label="Empieza el">
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => cambiarInicio(e.target.value)}
+            className="w-full px-3 py-2 text-sm min-h-11 border-2 border-brand-ink bg-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-ink focus-visible:ring-[6px] focus-visible:ring-brand-yellow"
+          />
+        </Field>
         <Field label="Activa hasta">
           <input
             type="date"
@@ -1422,7 +1449,7 @@ function SubscriptionEditor({
         {/* Mes fiado: se le extiende sin que haya pagado. Su próximo pago cubre
             este mes en vez de sumarle otro encima. */}
         {status === "active" ? (
-          <label className="md:col-span-3 flex min-h-11 cursor-pointer items-start gap-3 border-2 border-brand-ink bg-white p-3">
+          <label className="md:col-span-2 lg:col-span-4 flex min-h-11 cursor-pointer items-start gap-3 border-2 border-brand-ink bg-white p-3">
             <input
               type="checkbox"
               checked={pendienteDePago}
@@ -1437,7 +1464,7 @@ function SubscriptionEditor({
             </span>
           </label>
         ) : null}
-        <div className="md:col-span-3 flex items-center justify-end gap-3">
+        <div className="md:col-span-2 lg:col-span-4 flex items-center justify-end gap-3">
           {error ? <p className="text-xs text-red-700">{error}</p> : null}
           {ok ? (
             <p className="text-xs font-bold text-brand-ink">

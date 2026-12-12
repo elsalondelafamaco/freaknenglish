@@ -4,6 +4,7 @@ import { teachersApi } from "@/lib/api/endpoints";
 import { cn } from "@/lib/utils";
 import { Cargando, EstadoError, PageHeader, Vacio, focusRing, tagNeutral } from "@/components/app/AppUi";
 import { td, th } from "@/components/teacher/TeacherUi";
+import { fechaCortaBogota, inicioFuturo } from "@/lib/domain/inicio-plan";
 
 export const Route = createFileRoute("/_authenticated/teacher/students/")({
   head: () => ({ meta: [{ title: "Estudiantes — Freakn for Teachers" }] }),
@@ -49,6 +50,11 @@ function TeacherStudents() {
                     <td className={td}>
                       <div className="font-bold">{s.fullName}</div>
                       <div className="text-xs text-brand-ink/70">{s.email}</div>
+                      {inicioFuturo(s.subscription?.startedAt) ? (
+                        <div className={cn(tagNeutral, "mt-1")}>
+                          Empieza el {fechaCortaBogota(s.subscription.startedAt)}
+                        </div>
+                      ) : null}
                     </td>
                     <td className={td}>
                       <span className={cn(tagNeutral, "capitalize")}>{s.englishLevel ?? s.level ?? "—"}</span>

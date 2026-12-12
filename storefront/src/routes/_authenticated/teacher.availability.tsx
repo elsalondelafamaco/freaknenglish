@@ -5,6 +5,7 @@ import { Check, Save } from "lucide-react";
 import { toast } from "sonner";
 import { scheduleApi, teachersApi } from "@/lib/api/endpoints";
 import { horaEn12 } from "@/lib/domain/zona-horaria";
+import { fechaCortaBogota, inicioFuturo } from "@/lib/domain/inicio-plan";
 import { cn } from "@/lib/utils";
 import { Cargando, EstadoError, PageHeader, btnChip, btnPrimaryAuto, cardPlain, focusRing } from "@/components/app/AppUi";
 
@@ -107,6 +108,12 @@ function AvailabilityEditor() {
     return ocupadas.filter((o) => o.hours.some((h) => !cells.has(cellKey(o.weekday, h))));
   }, [ocupQ.data, cells]);
 
+  /** Franjas ya ocupadas por alumnos cuyo plan todavía no empieza. */
+  const porEmpezar = useMemo(
+    () => (ocupQ.data ?? []).filter((o) => inicioFuturo(o.startedAt)),
+    [ocupQ.data],
+  );
+
   /** Celdas con clase, para marcarlas en la grilla antes de despintarlas. */
   const conClase = useMemo(() => {
     const s = new Map<string, string>();
@@ -204,6 +211,23 @@ function AvailabilityEditor() {
               <li key={i} className="text-xs text-brand-ink">
                 <span className="font-bold">{o.studentName ?? "—"}</span>
                 {` · ${DAY_NAMES[o.weekday]} ${horaEn12(o.hour)} (${o.durationMin} min)`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {porEmpezar.length > 0 ? (
+        <div className="border-2 border-brand-ink bg-white p-4">
+          <p className="text-sm font-bold text-brand-ink">Franjas reservadas para alumnos que aún no empiezan</p>
+          <p className="mt-1 text-xs text-brand-ink/80">
+            Estas horas ya están ocupadas, aunque todavía no tengan clases en tu calendario.
+          </p>
+          <ul className="mt-2 flex flex-col gap-1">
+            {porEmpezar.map((o, i) => (
+              <li key={i} className="text-xs text-brand-ink">
+                <span className="font-bold">{o.studentName ?? "—"}</span>
+                {` · ${DAY_NAMES[o.weekday]} ${horaEn12(o.hour)} · Empieza el ${fechaCortaBogota(o.startedAt!)}`}
               </li>
             ))}
           </ul>

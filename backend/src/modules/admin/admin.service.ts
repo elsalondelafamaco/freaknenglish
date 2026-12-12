@@ -1034,6 +1034,238 @@ export class AdminService {
   }
 
   /**
+   * "Reactivar alumno": deja a un alumno con plan cancelado o vencido listo en
+   * UNA sola operación — profesor, horario semanal, fecha de inicio, fecha de
+   * fin y "pendiente de pago". Antes eran tres pasos en tres pestañas, y entre
+   * uno y otro la franja quedaba libre para otro alumno o el plan activo sin
+   * horario (y sin clases).
+   *
+   * Reutiliza lo que ya existe en vez de duplicarlo:
+   *  - `validarHorarioParaReactivar` / `setStudentSchedule` (pestaña "Horario"):
+   *    reservan la franja desde ya y fijan profesor + preferencias.
+   *  - `setUserSubscription` ("Modificar suscripción"): activa el plan con
+   *    `startedAt`/fin/pendienteDePago y llama a `reactivarHorario`.
+   *
+   * Orden: primero horario y después suscripción, a propósito. Con la
+   * suscripción primero, `reactivarHorario` restauraría las franjas viejas desde
+   * las preferencias antiguas (otro profesor, otras horas).
+   *
+   * Todo lo que pueda fallar por datos se valida ANTES de escribir. Lo que falle
+   * después (caída de base, carrera por una franja) se deshace con un snapshot:
+   * no hay transacción única porque los helpers existentes usan el cliente
+   * global, pero el alumno no queda a medias.
+   */
+  async reactivarAlumno(
+    id: string,
+    input: {
+      teacherId: string
+      blocks: SlotRef[]
+      /** 'YYYY-MM-DD' (día Colombia): primera fecha en que puede tener clase. */
+      startedAt: string
+      /** 'YYYY-MM-DD'; por defecto un mes después del inicio. */
+      currentPeriodEnd?: string | null
+      pendienteDePago?: boolean
+    },
+  ) {
+    const userId = await this.resolveExistingUserId(id)
+    const fechaRe = /^\d{4}-\d{2}-\d{2}$/
+    if (!input?.teacherId) throw new BadRequestException('Elige el profesor')
+    if (!Array.isArray(input.blocks) || input.blocks.length === 0) {
+      throw new BadRequestException('Elige el horario semanal')
+    }
+    const blocks: SlotRef[] = input.blocks.map((b) => ({ weekday: Number(b?.weekday), hour: Number(b?.hour) }))
+    if (blocks.some((b) => !Number.isInteger(b.weekday) || !Number.isInteger(b.hour))) {
+      throw new BadRequestException('Horario inválido')
+    }
+    if (typeof input.startedAt !== 'string' || !fechaRe.test(input.startedAt)) {
+      throw new BadRequestException('La fecha de inicio debe venir como AAAA-MM-DD')
+    }
+    const inicio = new Date(`${input.startedAt}T00:00:00-05:00`)
+    if (Number.isNaN(inicio.getTime())) throw new BadRequestException('Fecha de inicio inválida')
+
+    // Fin por defecto: un mes calendario después (31-ene → 28/29-feb), como en el formulario.
+    let finStr = input.currentPeriodEnd ?? null
+    if (finStr === null || finStr === '') {
+      const [y, m, d] = input.startedAt.split('-').map(Number)
+      const diasMesSiguiente = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+      finStr = new Date(Date.UTC(y, m, Math.min(d, diasMesSiguiente))).toISOString().slice(0, 10)
+    }
+    if (!fechaRe.test(finStr)) throw new BadRequestException('La fecha de fin debe venir como AAAA-MM-DD')
+    const fin = new Date(`${finStr}T23:59:59-05:00`)
+    if (Number.isNaN(fin.getTime()) || fin <= inicio) {
+      throw new BadRequestException('La fecha de fin debe ser posterior a la de inicio')
+    }
+
+    const [user, teacher] = await Promise.all([
+      this.prisma.user.findUnique({ where: { id: userId }, include: { subscription: { include: { plan: true } } } }),
+      this.prisma.user.findUnique({ where: { id: input.teacherId } }),
+    ])
+    if (!user || user.role !== 'student') throw new BadRequestException('Solo los estudiantes se reactivan')
+    if (user.deletedAt || user.disabledAt) {
+      throw new BadRequestException('La cuenta está desactivada o eliminada: habilítala antes de reactivar')
+    }
+    const sub = user.subscription
+    if (!sub?.plan) throw new BadRequestException('El alumno no tiene plan: actívalo desde la pestaña Suscripción')
+    if (sub.status !== 'canceled' && sub.status !== 'expired') {
+      throw new BadRequestException('Solo se reactivan alumnos con el plan cancelado o vencido')
+    }
+    if (!teacher || !hasRole(teacher, 'teacher') || teacher.deletedAt || teacher.disabledAt) {
+      throw new BadRequestException('Profesor inválido')
+    }
+
+    // Todo lo validable, ANTES de escribir: ventana, cantidad del plan, máximo
+    // por día y que ninguna hora esté ocupada por otro alumno del profesor.
+    const durationMin = user.classDurationMin ?? 50
+    const avisos = await this.schedulingSvc.validarHorarioParaReactivar(
+      userId,
+      teacher.id,
+      blocks,
+      sub.plan.daysPerWeek,
+      durationMin,
+    )
+
+    // Snapshot para deshacer si algo falla a mitad.
+    const t0 = new Date()
+    const [slotsPrevios, subPrevia] = await Promise.all([
+      this.prisma.scheduleSlot.findMany({ where: { studentId: userId } }),
+      this.prisma.subscription.findUnique({ where: { userId } }),
+    ])
+    const userPrevio = {
+      assignedTeacherId: user.assignedTeacherId,
+      schedulePreferences: user.schedulePreferences,
+      classDurationMin: user.classDurationMin,
+      scheduleAssignmentStatus: user.scheduleAssignmentStatus,
+    }
+
+    let reparacion: Awaited<ReturnType<AdminService['setUserSubscription']>>
+    try {
+      // 1) Profesor + franjas reservadas desde ya (con la suscripción aún
+      //    cancelada no genera clases: eso lo hace el paso 2, respetando el inicio).
+      await this.schedulingSvc.setStudentSchedule(userId, blocks, teacher.id)
+      // Clases futuras que el sistema canceló por un hold vencido: `reactivarHorario`
+      // las resucitaría en horas del horario viejo, y además bloquean crear la nueva.
+      await this.prisma.class.deleteMany({
+        where: {
+          studentId: userId,
+          status: 'cancelled',
+          cancelReason: MOTIVO_HOLD_VENCIDO,
+          startsAt: { gt: new Date() },
+        },
+      })
+      // 2) Plan activo con inicio/fin/pendiente. Dentro, `reactivarHorario` genera
+      //    las clases (nunca antes de `startedAt`) y borra las que cayeran antes.
+      reparacion = await this.setUserSubscription(userId, {
+        planId: sub.planId,
+        status: 'active',
+        startedAt: input.startedAt,
+        currentPeriodEnd: finStr,
+        pendienteDePago: input.pendienteDePago === true,
+      })
+    } catch (e) {
+      await this.deshacerReactivacion(userId, t0, userPrevio, slotsPrevios, subPrevia).catch((err) =>
+        this.log.error(`No se pudo deshacer la reactivación de ${userId}: ${(err as Error).message}`),
+      )
+      throw e
+    }
+
+    // Avisos a estudiante y profesor; no puede romper la reactivación.
+    await this.schedulingSvc
+      .avisarAsignacion(userId, teacher.id, `reactivar:${input.startedAt}`)
+      .catch((e) => this.log.error(`Aviso de reactivación ${userId}: ${(e as Error).message}`))
+
+    const primera = await this.prisma.class.findFirst({
+      where: { studentId: userId, status: { in: ['scheduled', 'rescheduled'] }, startsAt: { gte: new Date() } },
+      orderBy: { startsAt: 'asc' },
+      select: { startsAt: true },
+    })
+    const bloquesOrdenados = [...blocks].sort((a, b) => ((a.weekday + 6) % 7) - ((b.weekday + 6) % 7) || a.hour - b.hour)
+    this.log.log(
+      `Alumno reactivado: user=${userId} profe=${teacher.id} inicio=${input.startedAt} fin=${finStr} clasesCreadas=${reparacion.clasesCreadas} pendienteDePago=${reparacion.pendienteDePago}`,
+    )
+    return {
+      ok: true,
+      student: { id: user.id, fullName: user.fullName },
+      teacher: { id: teacher.id, fullName: teacher.fullName },
+      blocks: bloquesOrdenados,
+      /** "lunes 7:00, miércoles 7:00" (hora de Colombia). */
+      horario: bloquesOrdenados.map((b) => `${DIAS_SEMANA[b.weekday]} ${b.hour}:00`).join(', '),
+      durationMin,
+      startedAt: reparacion.startedAt,
+      currentPeriodEnd: reparacion.currentPeriodEnd,
+      pendienteDePago: reparacion.pendienteDePago,
+      /** Instante de la primera clase generada (null si aún no hay ninguna). */
+      primeraClase: primera?.startsAt ?? null,
+      clasesCreadas: reparacion.clasesCreadas,
+      clasesAntesDelInicio: reparacion.clasesAntesDelInicio ?? 0,
+      avisos,
+    }
+  }
+
+  /** Reverso de `reactivarAlumno` cuando algo falla después de haber escrito. */
+  private async deshacerReactivacion(
+    userId: string,
+    desde: Date,
+    userPrevio: {
+      assignedTeacherId: string | null
+      schedulePreferences: Prisma.JsonValue | null
+      classDurationMin: number | null
+      scheduleAssignmentStatus: string | null
+    },
+    slotsPrevios: Array<{ teacherId: string; weekday: number; hour: number; status: string; holdExpiresAt: Date | null; intentId: string | null }>,
+    subPrevia: {
+      planId: string
+      status: any
+      startedAt: Date | null
+      currentPeriodEnd: Date | null
+      canceledAt: Date | null
+      cancelAt: Date | null
+      pendienteDePago: boolean
+    } | null,
+  ) {
+    await this.prisma.class.deleteMany({ where: { studentId: userId, createdAt: { gte: desde }, status: 'scheduled' } })
+    await this.prisma.scheduleSlot.deleteMany({ where: { studentId: userId } })
+    for (const s of slotsPrevios) {
+      await this.prisma.scheduleSlot
+        .create({
+          data: {
+            teacherId: s.teacherId,
+            studentId: userId,
+            weekday: s.weekday,
+            hour: s.hour,
+            status: s.status,
+            holdExpiresAt: s.holdExpiresAt,
+            intentId: s.intentId,
+          },
+        })
+        .catch(() => null)
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        assignedTeacherId: userPrevio.assignedTeacherId,
+        schedulePreferences: userPrevio.schedulePreferences ?? Prisma.DbNull,
+        classDurationMin: userPrevio.classDurationMin,
+        scheduleAssignmentStatus: userPrevio.scheduleAssignmentStatus,
+      },
+    })
+    if (subPrevia) {
+      await this.prisma.subscription.update({
+        where: { userId },
+        data: {
+          planId: subPrevia.planId,
+          status: subPrevia.status,
+          startedAt: subPrevia.startedAt,
+          currentPeriodEnd: subPrevia.currentPeriodEnd,
+          canceledAt: subPrevia.canceledAt,
+          cancelAt: subPrevia.cancelAt,
+          pendienteDePago: subPrevia.pendienteDePago,
+        },
+      })
+    }
+    this.log.warn(`Reactivación de ${userId} deshecha tras un fallo`)
+  }
+
+  /**
    * Devuelve el horario del estudiante al estado que corresponde a un plan
    * activo: franjas `active`, sin vencimiento pendiente, y clases generadas
    * hasta el final de la vigencia.

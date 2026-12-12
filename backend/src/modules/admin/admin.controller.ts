@@ -173,6 +173,29 @@ export class AdminController {
   }
 
   /**
+   * @endpoint POST /api/v1/admin/users/:id/reactivar
+   * "Reactivar alumno": con el plan cancelado o vencido, deja en una sola
+   * llamada plan activo + profesor + horario semanal reservado + fechas.
+   * Body: { teacherId, blocks:[{weekday,hour}], startedAt:'YYYY-MM-DD',
+   *         currentPeriodEnd?:'YYYY-MM-DD' (def. un mes después), pendienteDePago? }
+   * Devuelve el resumen (profesor, horario, primera clase, clases creadas).
+   */
+  @Post('users/:id/reactivar')
+  reactivarAlumno(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      teacherId: string
+      blocks: Array<{ weekday: number; hour: number }>
+      startedAt: string
+      currentPeriodEnd?: string | null
+      pendienteDePago?: boolean
+    },
+  ) {
+    return this.svc.reactivarAlumno(id, body)
+  }
+
+  /**
    * @endpoint PATCH /api/v1/admin/users/:id/subscription/pause
    *
    * Congela el plan. `desde`/`hasta` son opcionales: sin ellas congela ya y sin

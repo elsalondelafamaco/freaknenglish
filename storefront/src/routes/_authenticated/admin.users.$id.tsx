@@ -42,6 +42,7 @@ import { homePathFor, rolesOfRow } from "@/lib/roles";
 import { ActivityResultsSection, CheckpointAttemptsSection, CheckpointGatesSection, LessonPlanSection, StudentReportsSection, StudentResourcesSection } from "./teacher.students.$studentId";
 import { setAccessToken } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth/AuthProvider";
+import { ReactivarAlumnoDialog } from "@/components/admin/ReactivarAlumnoDialog";
 
 export const Route = createFileRoute("/_authenticated/admin/users/$id")({
   head: () => ({ meta: [{ title: "Perfil de usuario — Admin" }] }),
@@ -59,6 +60,7 @@ function AdminUserDetail() {
   const [tab, setTab] = useState<TabId>("overview");
   const [editing, setEditing] = useState(false);
   const [banConfirmOpen, setBanConfirmOpen] = useState(false);
+  const [reactivarOpen, setReactivarOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [verComoOpen, setVerComoOpen] = useState(false);
   const [entrando, setEntrando] = useState(false);
@@ -581,6 +583,35 @@ function AdminUserDetail() {
               </p>
             )}
           </Card>
+          {/* Un solo paso para quien volvió: profesor + horario + fechas. */}
+          {sub && (sub.status === "canceled" || sub.status === "expired") ? (
+            <Card title="Reactivar alumno">
+              <p className="mb-3 text-sm text-brand-ink/75">
+                El plan está {sub.status === "canceled" ? "cancelado" : "vencido"}. Elige profesor, horario, fechas y
+                si queda pendiente de pago en un solo paso: su franja queda reservada desde ya y las clases empiezan
+                en la fecha que indiques.
+              </p>
+              <button
+                type="button"
+                onClick={() => setReactivarOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-full font-bold min-h-11 px-4 text-[13px] border-2 border-brand-ink bg-brand-ink text-brand-cream hover:text-brand-cream dark:text-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-ink focus-visible:ring-[6px] focus-visible:ring-brand-yellow"
+              >
+                Reactivar alumno
+              </button>
+            </Card>
+          ) : null}
+          {/* Fuera de la tarjeta: al reactivar, el plan pasa a activo y la tarjeta
+              desaparece; si la ventana viviera dentro se iría con ella y no se
+              vería el resumen. */}
+          <ReactivarAlumnoDialog
+            open={reactivarOpen}
+            onOpenChange={setReactivarOpen}
+            userId={user.id}
+            nombre={user.fullName}
+            teachers={teachers}
+            profeActualId={user.assignedTeacherId}
+            onDone={bump}
+          />
           {sub ? <PauseControls userId={user.id} sub={sub} onSaved={bump} /> : null}
           <SubscriptionEditor userId={user.id} sub={sub} onSaved={bump} />
         </>

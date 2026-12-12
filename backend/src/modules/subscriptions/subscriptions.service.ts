@@ -56,6 +56,34 @@ export class SubscriptionsService {
       })
     }
 
+    // Alumno que vuelve con fecha de inicio futura (el admin le fijó "Empieza el
+    // 14-dic"): pagar antes de empezar NO adelanta el inicio. Antes `startedAt`
+    // pasaba a ser el día del pago y las clases podían aparecer antes de lo
+    // acordado. Se conserva la fecha y el mes se cuenta desde ella:
+    //  - si ya tenía ese mes cubierto (activo, sin "pendiente de pago", que se
+    //    resolvió arriba), este pago es una renovación y suma un mes al final;
+    //  - si no (sin fin, o un fin viejo anterior al inicio), cubre el primer mes:
+    //    fin = inicio + 30 días.
+    if (existing?.startedAt && existing.startedAt > now) {
+      const MES = 30 * 24 * 60 * 60 * 1000
+      const finVigente = existing.currentPeriodEnd
+      const yaCubierto = existing.status === 'active' && !!finVigente && finVigente > existing.startedAt
+      const nextPeriodEnd = yaCubierto
+        ? new Date(finVigente!.getTime() + MES)
+        : new Date(existing.startedAt.getTime() + MES)
+      return this.prisma.subscription.update({
+        where: { userId },
+        data: {
+          status: SubscriptionStatus.active,
+          planId,
+          currentPeriodEnd: nextPeriodEnd,
+          canceledAt: null,
+          cancelAt: null,
+          pendienteDePago: false,
+        },
+      })
+    }
+
     // Renovación anticipada: el nuevo mes se concatena al período vigente.
     const base =
       existing?.status === 'active' && existing.currentPeriodEnd && existing.currentPeriodEnd > now

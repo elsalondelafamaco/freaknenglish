@@ -699,6 +699,8 @@ export const teachersApi = {
         durationMin: number;
         studentId: string | null;
         studentName: string | null;
+        /** Inicio del plan del alumno; futuro = la franja es suya pero aún no hay clases. */
+        startedAt?: string | null;
         hours: number[];
       }>
     >("/teacher/occupied-slots"),
@@ -1026,6 +1028,38 @@ export const adminApi = {
       pendienteDePago?: boolean;
     },
   ) => apiPatch<any>(`/admin/users/${id}/subscription`, body),
+  /**
+   * "Reactivar alumno": plan activo + profesor + horario reservado + fechas en
+   * una sola llamada. Devuelve el resumen para confirmar sin revisar pestañas.
+   */
+  reactivarAlumno: (
+    id: string,
+    body: {
+      teacherId: string;
+      blocks: SlotRef[];
+      /** AAAA-MM-DD (día Colombia). */
+      startedAt: string;
+      /** AAAA-MM-DD; por defecto un mes después del inicio. */
+      currentPeriodEnd?: string | null;
+      pendienteDePago?: boolean;
+    },
+  ) =>
+    apiPost<{
+      ok: boolean;
+      student: { id: string; fullName: string };
+      teacher: { id: string; fullName: string };
+      blocks: SlotRef[];
+      /** "lunes 7:00, miércoles 7:00" */
+      horario: string;
+      durationMin: number;
+      startedAt: string;
+      currentPeriodEnd: string | null;
+      pendienteDePago: boolean;
+      primeraClase: string | null;
+      clasesCreadas: number;
+      clasesAntesDelInicio: number;
+      avisos: string[];
+    }>(`/admin/users/${id}/reactivar`, body),
   /**
    * Congela el plan. Sin fechas congela ya y sin vuelta; con `liberarFranja`
    * borra además sus clases futuras y suelta la hora del profesor.

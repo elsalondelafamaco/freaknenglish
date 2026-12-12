@@ -87,6 +87,7 @@ export function SchedulePickerGrid({
   onChange,
   autoMap,
   zona,
+  disponibles,
 }: {
   cfg: ScheduleConfig;
   need: number;
@@ -104,6 +105,12 @@ export function SchedulePickerGrid({
    * acabó con una clase a las 9:00 de Colombia y con otra profesora.
    */
   zona?: string;
+  /**
+   * "weekday:hour" que SÍ se pueden elegir. Las demás se pintan deshabilitadas.
+   * Opcional: sin él, todas son elegibles (checkout y onboarding). Lo usa el
+   * admin para ofrecer solo las horas libres de un profesor concreto.
+   */
+  disponibles?: Set<string>;
 }) {
   const days = daysFromConfig(cfg);
   const hours = hoursFromConfig(cfg);
@@ -134,6 +141,7 @@ export function SchedulePickerGrid({
               onToggle={toggle}
               durationMin={cfg.durationMin}
               zona={zona}
+              disponibles={disponibles}
             />
           ))}
         </div>
@@ -150,6 +158,7 @@ function HourRow({
   onToggle,
   durationMin,
   zona,
+  disponibles,
 }: {
   h: number;
   days: number[];
@@ -158,6 +167,7 @@ function HourRow({
   onToggle: (s: SlotRef) => void;
   durationMin: number;
   zona?: string;
+  disponibles?: Set<string>;
 }) {
   // El desfase no cambia entre columnas, así que basta calcularlo UNA vez por
   // fila: dentro de una misma hora de Bogotá, todos los días se corren igual.
@@ -185,22 +195,27 @@ function HourRow({
         const k = `${d}:${h}`;
         const isSel = selected.some((s) => s.weekday === d && s.hour === h);
         const isAuto = autoMap?.get(k) ?? false;
+        // Una ya elegida siempre se puede quitar, aunque deje de estar libre.
+        const bloqueada = !!disponibles && !disponibles.has(k) && !isSel;
         return (
           <button
             key={k}
             type="button"
+            disabled={bloqueada}
             onClick={() => onToggle({ weekday: d, hour: h })}
             aria-pressed={isSel}
-            aria-label={`${DAY_NAMES[d]} ${horaLocal}, ${isSel ? "elegida" : isAuto ? "disponible, inicio inmediato" : "disponible"}`}
+            aria-label={`${DAY_NAMES[d]} ${horaLocal}, ${isSel ? "elegida" : bloqueada ? "ocupada" : isAuto ? "disponible, inicio inmediato" : "disponible"}`}
             title={propia ? `${horaLocal} · ${horaEn12(h)} en Colombia` : slotTimeRange(h, durationMin)}
             className={cn(
               "flex h-11 items-center justify-center gap-1 whitespace-nowrap text-[11px] font-bold transition-colors",
               "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-ink focus-visible:ring-[6px] focus-visible:ring-brand-yellow",
               isSel
                 ? "border-2 border-brand-ink bg-brand-ink text-brand-cream dark:text-white"
-                : isAuto
-                  ? "border-2 border-brand-ink bg-brand-yellow-soft text-brand-ink hover:bg-brand-yellow"
-                  : "border-[1.5px] border-brand-ink/60 bg-white text-brand-ink hover:bg-brand-cream-soft",
+                : bloqueada
+                  ? "cursor-not-allowed border-[1.5px] border-brand-ink/20 bg-brand-ink/5 text-brand-ink/30 line-through"
+                  : isAuto
+                    ? "border-2 border-brand-ink bg-brand-yellow-soft text-brand-ink hover:bg-brand-yellow"
+                    : "border-[1.5px] border-brand-ink/60 bg-white text-brand-ink hover:bg-brand-cream-soft",
             )}
           >
             {/* Elegida = visto; el rayito marca inicio inmediato, pero la hora siempre se ve. */}

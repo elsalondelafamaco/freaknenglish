@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { classesApi, learningApi, subscriptionsApi } from "@/lib/api/endpoints";
 import { leccionesQueCuentan, progresoDelModulo } from "@/lib/learning/progreso";
+import { fechaLargaBogota, inicioFuturo } from "@/lib/domain/inicio-plan";
 import {
   claveDia,
   diaCorto,
@@ -157,6 +158,18 @@ function DashboardPage() {
   return (
     <div className="flex flex-col gap-8">
       <PageHeader eyebrowText={planEyebrow || undefined} title={`Hola, ${firstName}`} highlight={firstName} />
+
+      {/* Plan con inicio futuro (reactivación o pago antes de empezar): sin clases hasta esa fecha. */}
+      {inicioFuturo(sub?.startedAt) ? (
+        <section aria-label="Cuándo empiezan tus clases" className={cn(cardPlain, "bg-brand-yellow-soft p-5 md:p-6")}>
+          <div className="text-[15px] font-bold text-brand-ink">
+            Tus clases empiezan el {fechaLargaBogota(sub.startedAt)}
+          </div>
+          <p className="mt-1 text-sm text-brand-ink/80">
+            Tu horario y tu profesor ya están reservados. Las clases aparecen en tu calendario desde esa fecha.
+          </p>
+        </section>
+      ) : null}
 
       {/* Avisos: amarillo = atención. Van antes de la clase solo si piden algo. */}
       {sub?.status === "active" && sub.pendienteDePago && !(sub.autoDebit && (sub.autoDebitFailures ?? 0) < 3) ? (

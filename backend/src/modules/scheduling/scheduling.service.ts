@@ -606,6 +606,33 @@ export class SchedulingService {
     }
   }
 
+  /**
+   * Valida un horario + profesor SIN tocar nada. Lo usa "Reactivar alumno" para
+   * comprobar todo antes de la primera escritura: mismas reglas que
+   * `setStudentSchedule` (cantidad del plan, ventana, máximo por día, cruces
+   * con otros alumnos del profe) y, como allí, la disponibilidad sin pintar solo
+   * se devuelve como aviso. Lanza si alguna hora ya está ocupada.
+   */
+  async validarHorarioParaReactivar(
+    studentId: string,
+    teacherId: string,
+    blocks: ScheduleBlock[],
+    daysPerWeek: number,
+    durationMin: number,
+  ): Promise<string[]> {
+    await this.slots.validateSelection(blocks, daysPerWeek, durationMin)
+    const encaje = await this.comprobarEncaje(teacherId, blocks, durationMin, studentId)
+    if (encaje.duros.length > 0) {
+      throw new BadRequestException(`No se puede: ${encaje.duros.join('; ')}.`)
+    }
+    return encaje.blandos
+  }
+
+  /** Avisa a estudiante y profesor de la asignación (envoltorio público). */
+  avisarAsignacion(studentId: string, teacherId: string, dedupeSuffix: string) {
+    return this.notifyTeacherAssigned(studentId, teacherId, dedupeSuffix)
+  }
+
   /** Horario semanal vigente de un estudiante, para precargar el editor. */
   async studentSchedule(studentId: string) {
     const user = await this.prisma.user.findUnique({

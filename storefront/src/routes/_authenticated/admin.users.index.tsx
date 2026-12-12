@@ -9,6 +9,7 @@ import { rolesOfRow, rowHasRole } from "@/lib/roles";
 import { Cargando, EstadoError, PageHeader, Vacio, btnChip, btnChipInk, focusRing } from "@/components/app/AppUi";
 import { btnRow, inputBase, td, th } from "@/components/teacher/TeacherUi";
 import { ChipEstado, Segmentado } from "@/components/admin/AdminUi";
+import { fechaCortaBogota, inicioFuturo } from "@/lib/domain/inicio-plan";
 
 /** Los roles llegan en inglés desde la API; al dueño se le muestran en español. */
 const NOMBRE_DE_ROL: Record<string, string> = { student: "Estudiante", teacher: "Profe", admin: "Admin" };
@@ -132,7 +133,7 @@ function AdminCRM() {
                   <td className={td}>
                     {u.subscription ? (
                       <span className="inline-flex flex-wrap items-center gap-1.5">
-                        <StatusBadge status={u.subscription.status} />
+                        <StatusBadge status={u.subscription.status} startedAt={u.subscription.startedAt} />
                         {u.subscription.pendienteDePago ? <ChipEstado atencion>Pendiente de pago</ChipEstado> : null}
                       </span>
                     ) : (
@@ -451,7 +452,9 @@ const ESTADO_SUSCRIPCION: Record<string, { texto: string; atencion: boolean }> =
   expired: { texto: "Vencido", atencion: false },
 };
 
-function StatusBadge({ status }: { status: string }) {
+function StatusBadge({ status, startedAt }: { status: string; startedAt?: string | null }) {
   const e = ESTADO_SUSCRIPCION[status] ?? { texto: status.replace("_", " "), atencion: false };
-  return <ChipEstado atencion={e.atencion}>{e.texto}</ChipEstado>;
+  // Plan activo que todavía no empieza (reactivación o pago anticipado).
+  const empieza = status === "active" && inicioFuturo(startedAt) ? ` · empieza el ${fechaCortaBogota(startedAt!)}` : "";
+  return <ChipEstado atencion={e.atencion}>{e.texto}{empieza}</ChipEstado>;
 }

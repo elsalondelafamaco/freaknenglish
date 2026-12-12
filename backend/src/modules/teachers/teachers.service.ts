@@ -59,7 +59,14 @@ export class TeachersService {
       select: {
         weekday: true,
         hour: true,
-        student: { select: { id: true, fullName: true, classDurationMin: true } },
+        student: {
+          select: {
+            id: true,
+            fullName: true,
+            classDurationMin: true,
+            subscription: { select: { startedAt: true } },
+          },
+        },
       },
       orderBy: [{ weekday: 'asc' }, { hour: 'asc' }],
     })
@@ -72,6 +79,9 @@ export class TeachersService {
         durationMin,
         studentId: s.student?.id ?? null,
         studentName: s.student?.fullName ?? null,
+        // Si el plan del alumno empieza más adelante (reactivación o pago antes
+        // de empezar), la franja ya es suya pero todavía no tiene clases.
+        startedAt: s.student?.subscription?.startedAt ?? null,
         hours: Array.from({ length: span }, (_, i) => s.hour + i),
       }
     })
@@ -86,7 +96,11 @@ export class TeachersService {
   async students(teacherId: string) {
     return this.prisma.user.findMany({
       where: { deletedAt: null, role: 'student', assignedTeacherId: teacherId },
-      include: { _count: { select: { classesAsStudent: true } } },
+      include: {
+        _count: { select: { classesAsStudent: true } },
+        // Para mostrar "Empieza el 14-dic" al alumno que aún no arranca.
+        subscription: { select: { status: true, startedAt: true } },
+      },
       orderBy: { fullName: 'asc' },
     })
   }

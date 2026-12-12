@@ -740,3 +740,28 @@ html {
   gap: 0.5rem;
 }
 .ProseMirror ul[data-type="taskList"] li > label { margin-top: 0.2rem; }
+
+/* ── Herramientas de edición del board ───────────────────────────────────
+   Tamaño base de la página: lo fija el selector "Tamaño de la página" (se
+   comparte por Yjs) en `--page-font-size` sobre la hoja. El texto con tamaño
+   propio lleva su `font-size` en línea y no lo ve. */
+.board-paper .ProseMirror {
+  font-size: var(--page-font-size, 1rem);
+}
+/* La viñeta/número crece con el tamaño del texto de SU elemento: el plugin de
+   TextBehaviors publica `--li-size` en cada <li>. Solo `::marker` lo usa, para
+   no cambiar el tamaño del resto del contenido del elemento. */
+.ProseMirror li::marker {
+  font-size: var(--li-size, inherit);
+}
+.ProseMirror ul[data-type="taskList"] li > label input {
+  width: var(--li-size, 1em);
+  height: var(--li-size, 1em);
+}
+.ProseMirror sub { vertical-align: sub; font-size: 0.75em; }
+.ProseMirror sup { vertical-align: super; font-size: 0.75em; }
+/* Buscar y reemplazar */
+.ProseMirror .board-find-match { background: #fde68a; border-radius: 2px; }
+.ProseMirror .board-find-current { background: #fb923c; outline: 1px solid #c2410c; }
+/* Copiar formato: el cursor avisa que el pincel está cargado. */
+.ProseMirror.board-painter-active { cursor: copy; }

@@ -1,40 +1,67 @@
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
-import type { EditorView } from "@tiptap/pm/view";
+import { Fragment, Slice } from "@tiptap/pm/model";
+import type { Mark, Node as PMNode } from "@tiptap/pm/model";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 /**
- * Dos comportamientos de escritura del aula que TipTap no trae de fábrica.
+ * Comportamientos de escritura del aula que TipTap no trae de fábrica.
  *
  * 1. Mayúscula al empezar una oración. Quien toma apuntes en clase escribe
  *    rápido y de corrido; corregir la primera letra a mano rompe el ritmo. Se
  *    hace al pulsar espacio, que es cuando ya se sabe que la palabra terminó, y
  *    nunca sobre código, enlaces ni correos.
  *
- * 2. Conservar el tamaño de letra al salir de una viñeta. El tamaño vive en la
- *    marca `textStyle`, y la tecla Enter sobre una viñeta VACÍA no la parte:
- *    levanta el párrafo fuera de la lista, y ese camino no arrastra ninguna
- *    marca —no hay texto de donde copiarla—. Resultado: se volvía al tamaño por
- *    defecto justo al retomar el párrafo. Aquí se recuerda el último tamaño en
- *    uso y se vuelve a dejar puesto después de salir.
+ * 2. Conservar el tamaño de letra. El tamaño vive en la marca `textStyle`, y
+ *    ProseMirror solo arrastra las marcas desde texto que ya existe: un bloque
+ *    vacío (salir de una viñeta, activar una lista en una línea nueva, hacer
+ *    clic en una línea en blanco) no tiene de dónde copiarlas y volvía al
+ *    tamaño por defecto. Aquí se recuerda el último tamaño que el usuario USÓ
+ *    (al escribir o al elegirlo en la barra) y:
+ *      - se deja puesto como marca "guardada" cuando el cursor cae en un bloque
+ *        vacío (appendTransaction);
+ *      - se le da al texto pegado que no trae tamaño propio (transformPasted).
  *
- * Va como plugin de ProseMirror y no como extensión de TipTap porque tiene que
- * mirar las teclas ANTES que los atajos de la lista, y porque así no hace falta
- * depender de `@tiptap/core`, que no es dependencia directa del proyecto.
+ * 3. La viñeta / número de cada elemento de lista crece con el tamaño de SU
+ *    texto: se calcula del primer texto del elemento y se publica en la
+ *    variable CSS `--li-size`, que usa `li::marker` (ver styles.css).
+ *
+ * Todo el "último tamaño" vive fuera del documento a propósito: es estado de la
+ * sesión de escritura, no del contenido, y el documento es compartido con el
+ * otro lado de la clase.
+ *
+ * Va como plugin de ProseMirror y no como extensión de TipTap para no depender
+ * de `@tiptap/core`, que no es dependencia directa del proyecto.
  */
 
-export const CLAVE_TEXTO = new PluginKey("freaknTextBehaviors");
+export const CLAVE_TEXTO = new PluginKey<EstadoTexto>("freaknTextBehaviors");
+
+interface EstadoTexto {
+  ultimoTamano: string | null;
+}
 
 /** Fin de oración: punto, cierre de interrogación/exclamación o puntos suspensivos. */
 const FIN_DE_ORACION = /[.!?…](["'”’)\]]*)\s+/gu;
 
+/** Solo se aceptan tamaños CSS simples: viene de HTML pegado y acaba en un style. */
+const TAMANO_VALIDO = /^\d+(\.\d+)?(px|pt|em|rem|%)$/;
+
+function tamanoDeMarcas(marcas: readonly Mark[]): string | null {
+  const t = marcas.find((m) => m.type.name === "textStyle")?.attrs?.fontSize as string | null | undefined;
+  return t && TAMANO_VALIDO.test(t) ? t : null;
+}
+
 /** El tamaño de letra vigente en el cursor, o el del texto inmediatamente anterior. */
-function tamanoEnCursor(state: EditorState): string | null {
+export function tamanoEnCursor(state: EditorState): string | null {
   const { $from } = state.selection;
-  const marcas = state.storedMarks ?? $from.marks();
-  const propia = marcas.find((m) => m.type.name === "textStyle")?.attrs?.fontSize;
-  if (propia) return propia as string;
-  const anterior = $from.nodeBefore?.marks.find((m) => m.type.name === "textStyle")?.attrs?.fontSize;
-  return (anterior as string) ?? null;
+  const propia = tamanoDeMarcas(state.storedMarks ?? $from.marks());
+  if (propia) return propia;
+  return tamanoDeMarcas($from.nodeBefore?.marks ?? []);
+}
+
+/** Último tamaño que el usuario usó (o null si volvió al tamaño de la página). */
+export function ultimoTamanoUsado(state: EditorState): string | null {
+  return CLAVE_TEXTO.getState(state)?.ultimoTamano ?? null;
 }
 
 /** Un bloque de texto vacío, que es donde queda el cursor al salir de la lista. */
@@ -43,48 +70,123 @@ function enBloqueVacio(state: EditorState): boolean {
   return empty && $from.parent.isTextblock && $from.parent.content.size === 0;
 }
 
+const esRemota = (tr: { getMeta: (k: string) => any }) => !!tr.getMeta("y-sync$")?.isChangeOrigin;
+
+/** Tamaño del primer texto de un elemento de lista; undefined si no tiene texto. */
+function tamanoDelPrimerTexto(item: PMNode): string | null | undefined {
+  let encontrado: string | null | undefined;
+  item.descendants((n) => {
+    if (encontrado !== undefined) return false;
+    if (n.isText) {
+      encontrado = tamanoDeMarcas(n.marks);
+      return false;
+    }
+    return true;
+  });
+  return encontrado;
+}
+
+/** Aplica `fn` a cada nodo de texto de un fragmento (a cualquier profundidad). */
+function mapearTexto(frag: Fragment, fn: (n: PMNode) => PMNode, padreEsCodigo = false): Fragment {
+  const salida: PMNode[] = [];
+  frag.forEach((n) => {
+    if (n.isText) salida.push(padreEsCodigo ? n : fn(n));
+    else if (n.isLeaf) salida.push(n);
+    else salida.push(n.copy(mapearTexto(n.content, fn, !!n.type.spec.code)));
+  });
+  return Fragment.fromArray(salida);
+}
+
 export function crearPluginDeTexto() {
-  // Último tamaño que el usuario tenía puesto. Vive fuera del documento a
-  // propósito: es estado de la sesión de escritura, no del contenido, y el
-  // documento es compartido con el otro lado de la clase.
-  let ultimoTamano: string | null = null;
-
-  const recordarTamano = (state: EditorState) => {
-    const t = tamanoEnCursor(state);
-    if (t) ultimoTamano = t;
-  };
-
-  return new Plugin({
+  return new Plugin<EstadoTexto>({
     key: CLAVE_TEXTO,
 
-    view() {
-      return {
-        update(view: EditorView) {
-          if (!enBloqueVacio(view.state)) recordarTamano(view.state);
-        },
-      };
+    state: {
+      init: () => ({ ultimoTamano: null }),
+      apply(tr, valor, _anterior, nuevo) {
+        // Lo que escribe otro usuario no cambia lo que YO estoy usando.
+        if (esRemota(tr)) return valor;
+        const sel = nuevo.selection;
+
+        if (tr.docChanged) {
+          if (!sel.empty) {
+            // Tamaño aplicado a un rango desde la barra: se toma del texto marcado.
+            const n = nuevo.doc.nodeAt(sel.from);
+            return n?.isText ? { ultimoTamano: tamanoDeMarcas(n.marks) } : valor;
+          }
+          // En un bloque vacío no hay texto del que leer (p. ej. al activar una
+          // lista): el "último tamaño" se conserva tal cual.
+          if (enBloqueVacio(nuevo)) return valor;
+          const t = tamanoDeMarcas(nuevo.storedMarks ?? sel.$from.marks());
+          return t === valor.ultimoTamano ? valor : { ultimoTamano: t };
+        }
+
+        // Cambio explícito de marcas sin tocar el texto (elegir tamaño con el
+        // cursor en una línea vacía, o volver a "Predeterminado").
+        if (tr.storedMarksSet && sel.empty) {
+          const t = tamanoDeMarcas(nuevo.storedMarks ?? []);
+          return t === valor.ultimoTamano ? valor : { ultimoTamano: t };
+        }
+        return valor;
+      },
+    },
+
+    appendTransaction(trs, _anterior, nuevo) {
+      if (trs.some(esRemota)) return null;
+      if (!trs.some((t) => t.docChanged || t.selectionSet)) return null;
+      if (!enBloqueVacio(nuevo)) return null;
+      const ultimo = CLAVE_TEXTO.getState(nuevo)?.ultimoTamano;
+      if (!ultimo) return null;
+      const tipo = nuevo.schema.marks.textStyle;
+      if (!tipo || !nuevo.selection.$from.parent.type.allowsMarkType(tipo)) return null;
+
+      const marcas = nuevo.storedMarks ?? nuevo.selection.$from.marks();
+      const actual = marcas.find((m) => m.type === tipo);
+      if (actual?.attrs?.fontSize) return null;
+
+      const conTamano = tipo.create({ ...(actual?.attrs ?? {}), fontSize: ultimo });
+      return nuevo.tr
+        .setStoredMarks([...marcas.filter((m) => m.type !== tipo), conTamano])
+        .setMeta("addToHistory", false);
     },
 
     props: {
-      handleKeyDown(view, event) {
-        if (event.key !== "Enter") return false;
-        recordarTamano(view.state);
-        const tamano = ultimoTamano;
-        if (!tamano) return false;
+      // Texto pegado SIN tamaño propio: toma el tamaño con el que se está
+      // escribiendo. El que ya trae tamaño (copiado de otra parte del board o
+      // de Word) lo conserva.
+      transformPasted(slice, view) {
+        const tipo = view.state.schema.marks.textStyle;
+        const tamano = tamanoEnCursor(view.state) ?? ultimoTamanoUsado(view.state);
+        if (!tipo || !tamano) return slice;
+        const contenido = mapearTexto(slice.content, (n) => {
+          const actual = n.marks.find((m) => m.type === tipo);
+          if (actual?.attrs?.fontSize) return n;
+          const nueva = tipo.create({ ...(actual?.attrs ?? {}), fontSize: tamano });
+          return n.mark(nueva.addToSet(n.marks.filter((m) => m.type !== tipo)));
+        });
+        return new Slice(contenido, slice.openStart, slice.openEnd);
+      },
 
-        // Se deja que Enter haga lo suyo (partir el párrafo, o salir de la
-        // lista) y recién después se mira dónde quedó el cursor: solo si quedó
-        // en un bloque vacío y sin tamaño se vuelve a poner el que se usaba.
-        setTimeout(() => {
-          const estado = view.state;
-          if (!enBloqueVacio(estado)) return;
-          if (tamanoEnCursor(estado)) return;
-          const tipo = estado.schema.marks.textStyle;
-          if (!tipo) return;
-          const marcas = estado.storedMarks ?? estado.selection.$from.marks();
-          view.dispatch(estado.tr.setStoredMarks([...marcas, tipo.create({ fontSize: tamano })]));
-        }, 0);
-        return false;
+      // Tamaño de la viñeta / número de cada elemento de lista.
+      decorations(state) {
+        const decos: Decoration[] = [];
+        const { from, to } = state.selection;
+        state.doc.descendants((node, pos) => {
+          if (node.type.name !== "listItem" && node.type.name !== "taskItem") return true;
+          let tamano = tamanoDelPrimerTexto(node);
+          if (tamano === undefined) {
+            // Elemento vacío: si el cursor está dentro, vale lo que se va a escribir.
+            const dentro = from >= pos && to <= pos + node.nodeSize;
+            tamano = dentro ? tamanoDeMarcas(state.storedMarks ?? []) : null;
+          }
+          decos.push(
+            Decoration.node(pos, pos + node.nodeSize, {
+              style: `--li-size: ${tamano ?? "var(--page-font-size, 1rem)"}`,
+            }),
+          );
+          return true;
+        });
+        return decos.length ? DecorationSet.create(state.doc, decos) : null;
       },
 
       handleTextInput(view, from, to, text) {

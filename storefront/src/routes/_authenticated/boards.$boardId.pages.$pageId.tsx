@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
+import * as Y from "yjs";
 import { createFileRoute, useParams } from "@tanstack/react-router";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -17,29 +19,26 @@ import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import { Table } from "@tiptap/extension-table";
 import TableRow from "@tiptap/extension-table-row";
-import TableCell from "@tiptap/extension-table-cell";
-import TableHeader from "@tiptap/extension-table-header";
-import {
-  Bold, Italic, Strikethrough, Underline as UnderlineIcon, Heading1, Heading2, Heading3,
-  List, ListOrdered, CheckSquare, Quote, Code, Undo2, Redo2, Link as LinkIcon,
-  Image as ImageIcon, Table as TableIcon, AlignLeft, AlignCenter, AlignRight, AlignJustify,
-  Highlighter, Palette, Download, Printer, Minus, RemoveFormatting, Indent, Outdent,
-} from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/AuthProvider";
-import { boardsApi } from "@/lib/api/endpoints";
 import { colorFor, createPageProvider, type BoardPageProvider, type EstadoGuardado } from "@/lib/board/yProvider";
 
 type EstadoConexion = BoardPageProvider["status"];
 import { DrawLayer } from "@/components/board/DrawLayer";
 import { VersionHistory } from "@/components/board/VersionHistory";
-import { htmlToMarkdown, downloadFile } from "@/lib/board/exportPage";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Toolbar, PanelDeBusqueda, useTamanoDePagina } from "@/components/board/BoardToolbar";
+import { subirImagenDelBoard } from "@/components/board/uploadImage";
+import {
+  CeldaConFondo, EncabezadoConFondo, FormatoDeParrafo, HerramientasDeEdicion, Subindice, Superindice,
+} from "@/components/board/boardExtensions";
 
 export const Route = createFileRoute("/_authenticated/boards/$boardId/pages/$pageId")({
   head: () => ({ meta: [{ title: "Board · Página" }] }),
   component: BoardPage,
 });
+
+// Documento vacío para poder llamar al hook antes de que exista el provider.
+const SIN_DOC = new Y.Doc();
 
 function BoardPage() {
   const { boardId, pageId } = useParams({ from: "/_authenticated/boards/$boardId/pages/$pageId" });
@@ -104,6 +103,10 @@ function BoardPage() {
               orderedList: { keepMarks: true, keepAttributes: true },
             } as any),
             Underline,
+            Subindice,
+            Superindice,
+            FormatoDeParrafo,
+            HerramientasDeEdicion,
             TextStyle,
             FontFamily,
             FontSize,
@@ -115,7 +118,7 @@ function BoardPage() {
             TaskList,
             TaskItem.configure({ nested: true }),
             Table.configure({ resizable: true }),
-            TableRow, TableCell, TableHeader,
+            TableRow, CeldaConFondo, EncabezadoConFondo,
             Placeholder.configure({ placeholder: "Empieza a escribir…" }),
             Collaboration.configure({ document: provider.doc }),
             CollaborationCaret.configure({
@@ -137,14 +140,41 @@ function BoardPage() {
           (async () => {
             for (const f of files) {
               try {
-                const sig = await boardsApi.signUpload(boardId, { filename: f.name || `pasted-${Date.now()}.png`, contentType: f.type });
-                const put = await fetch(sig.uploadUrl, { method: "PUT", headers: { "Content-Type": f.type }, body: f });
-                if (!put.ok) throw new Error(`Subida falló (${put.status})`);
-                const { schema } = view.state;
-                const node = schema.nodes.image?.create({ src: sig.publicUrl });
-                if (node) view.dispatch(view.state.tr.replaceSelectionWith(node));
+                const src = await subirImagenDelBoard(boardId, f);
+                const node = view.state.schema.nodes.image?.create({ src });
+                if (node && !view.isDestroyed) view.dispatch(view.state.tr.replaceSelectionWith(node));
               } catch (e: any) {
                 toast.error(e?.message ?? "No se pudo pegar la imagen");
+              }
+            }
+          })();
+          return true;
+        },
+        // Arrastrar imágenes desde el escritorio: misma subida que el botón y el
+        // pegado, e inserta en el punto donde se soltó. Sin esto el navegador
+        // abría el archivo y sacaba al profe de la página. `moved` son los
+        // arrastres internos (mover una imagen ya puesta): los resuelve ProseMirror.
+        handleDrop: (view, event, _slice, moved) => {
+          if (moved) return false;
+          const files = Array.from(event.dataTransfer?.files ?? []).filter((f) => f.type.startsWith("image/"));
+          if (files.length === 0) return false;
+          event.preventDefault();
+          const punto = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          let pos = punto?.pos ?? view.state.selection.from;
+          (async () => {
+            for (const f of files) {
+              try {
+                const src = await subirImagenDelBoard(boardId, f);
+                if (view.isDestroyed) return;
+                const node = view.state.schema.nodes.image?.create({ src });
+                if (!node) continue;
+                const destino = Math.min(pos, view.state.doc.content.size);
+                const tr = view.state.tr.replaceRangeWith(destino, destino, node);
+                view.dispatch(tr);
+                // La siguiente imagen va justo después de ésta.
+                pos = tr.mapping.map(destino, 1);
+              } catch (e: any) {
+                toast.error(e?.message ?? "No se pudo subir la imagen");
               }
             }
           })();
@@ -173,6 +203,25 @@ function BoardPage() {
     };
   }, [editor]);
 
+  // Tamaño base de la página: Y.Map en el mismo documento, compartido por todos.
+  const [tamanoPagina, setTamanoPagina] = useTamanoDePagina(provider?.doc ?? SIN_DOC);
+
+  // Ctrl+F abre el buscar y reemplazar del board en lugar del buscador del
+  // navegador (que no ve el contenido que aún no se ha pintado).
+  const [buscando, setBuscando] = useState(false);
+  const [senalBusqueda, setSenalBusqueda] = useState(0);
+  useEffect(() => {
+    const alTeclear = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setBuscando(true);
+        setSenalBusqueda((n) => n + 1);
+      }
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, []);
+
   if (!user) return null;
   if (!provider || !editor) return <p className="text-sm text-brand-ink/55">Cargando…</p>;
 
@@ -189,13 +238,26 @@ function BoardPage() {
           la contiene (`p-3 md:p-6`) para que el fondo llegue de borde a borde
           sin sobresalir. */}
       <div className="sticky top-[61px] z-20 -mx-3 flex flex-col gap-2 border-b border-brand-line bg-brand-surface px-3 pb-3 pt-3 md:-mx-6 md:flex-row md:flex-wrap md:items-center md:justify-between md:px-6 lg:top-0 lg:z-30">
-        <Toolbar editor={editor} boardId={boardId} />
+        <Toolbar
+          editor={editor}
+          boardId={boardId}
+          tamanoPagina={tamanoPagina}
+          onTamanoPagina={setTamanoPagina}
+          buscando={buscando}
+          onBuscar={() => {
+            setBuscando((v) => !v);
+            setSenalBusqueda((n) => n + 1);
+          }}
+        />
         <div className="flex items-center gap-2">
           <VersionHistory pageId={pageId} />
           <PresenceDots peers={peers} selfId={user.id} />
           <SavePill estado={guardado} />
           <StatusPill status={status} />
         </div>
+        {buscando ? (
+          <PanelDeBusqueda editor={editor} senal={senalBusqueda} onCerrar={() => setBuscando(false)} />
+        ) : null}
       </div>
       {/* `board-paper` mantiene la hoja en claro aunque la app esté en oscuro
           (ver styles.css): lo que ve el profe es lo mismo que ve el estudiante.
@@ -203,7 +265,10 @@ function BoardPage() {
           panel (z-30) de DrawLayer competían de tú a tú con la barra de
           herramientas y, al ir después en el DOM, se pintaban ENCIMA de ella.
           Aislados, la barra —hermana con z-index mayor— siempre queda arriba. */}
-      <div className="board-print-area board-paper relative isolate rounded-2xl bg-white p-4">
+      <div
+        className="board-print-area board-paper relative isolate rounded-2xl bg-white p-4"
+        style={tamanoPagina ? ({ "--page-font-size": tamanoPagina } as CSSProperties) : undefined}
+      >
         <EditorContent editor={editor} />
         <DrawLayer key={pageId} doc={provider.doc} authorId={user.id} enabled={drawMode} onToggle={setDrawMode} />
       </div>
@@ -263,181 +328,6 @@ function PresenceDots({ peers, selfId }: { peers: any[]; selfId: string }) {
           </span>
         );
       })}
-    </div>
-  );
-}
-
-const TEXT_COLORS = ["#111827", "#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ec4899"];
-const HIGHLIGHTS = ["#fef08a", "#bbf7d0", "#bfdbfe", "#fecaca", "#e9d5ff"];
-
-const FONT_FAMILIES = [
-  { label: "Predeterminada", value: "" },
-  { label: "Sans (Inter)", value: "Inter, ui-sans-serif, system-ui, sans-serif" },
-  { label: "Serif (Georgia)", value: "Georgia, 'Times New Roman', serif" },
-  { label: "Mono (Consolas)", value: "Consolas, 'Courier New', monospace" },
-  { label: "Redondeada (Comic)", value: "'Comic Sans MS', 'Comic Sans', cursive" },
-];
-const FONT_SIZES = ["12px", "14px", "16px", "18px", "24px", "30px", "36px"];
-
-function Toolbar({ editor, boardId }: { editor: NonNullable<ReturnType<typeof useEditor>>; boardId: string }) {
-  const btn = "rounded p-1.5 text-brand-ink/70 hover:bg-brand-cream/50 data-[active=true]:bg-brand-ink data-[active=true]:text-white";
-  const sel = "rounded-md border border-brand-line bg-white px-1.5 py-1 text-xs text-brand-ink";
-  const [openColor, setOpenColor] = useState(false);
-  const [openHi, setOpenHi] = useState(false);
-  const inTable = editor.isActive("table");
-
-  async function uploadImage() {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = "image/*";
-    input.onchange = async () => {
-      const f = input.files?.[0];
-      if (!f) return;
-      try {
-        const sig = await boardsApi.signUpload(boardId, { filename: f.name, contentType: f.type });
-        const put = await fetch(sig.uploadUrl, { method: "PUT", headers: { "Content-Type": f.type }, body: f });
-        if (!put.ok) throw new Error(`Subida falló (${put.status})`);
-        editor.chain().focus().setImage({ src: sig.publicUrl }).run();
-      } catch (e: any) {
-        toast.error(e?.message ?? "No se pudo subir la imagen");
-      }
-    };
-    input.click();
-  }
-
-  function addLink() {
-    const prev = editor.getAttributes("link").href as string | undefined;
-    const url = prompt("URL del enlace", prev ?? "https://");
-    if (url === null) return;
-    if (url === "") return editor.chain().focus().extendMarkRange("link").unsetLink().run();
-    editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
-  }
-
-  return (
-    <div className="-mx-1 flex max-w-full items-center gap-1 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
-      {/* Fuente y tamaño (estilo Google Docs) */}
-      <select
-        className={sel}
-        title="Fuente"
-        value={(editor.getAttributes("textStyle").fontFamily as string) ?? ""}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (v) editor.chain().focus().setFontFamily(v).run();
-          else editor.chain().focus().unsetFontFamily().run();
-        }}
-      >
-        {FONT_FAMILIES.map((f) => (
-          <option key={f.label} value={f.value} style={f.value ? { fontFamily: f.value } : undefined}>{f.label}</option>
-        ))}
-      </select>
-      <select
-        className={sel}
-        title="Tamaño de letra"
-        value={(editor.getAttributes("textStyle").fontSize as string) ?? ""}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (v) editor.chain().focus().setFontSize(v).run();
-          else editor.chain().focus().unsetFontSize().run();
-        }}
-      >
-        <option value="">Tamaño</option>
-        {FONT_SIZES.map((s) => (<option key={s} value={s}>{s.replace("px", "")}</option>))}
-      </select>
-
-      <span className="mx-1 h-4 w-px bg-brand-line" />
-      <button className={btn} data-active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}><Bold className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive("underline")} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive("strike")} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough className="size-4" /></button>
-
-      {/* Color y resaltador van en Popover (portal al `body`) y no en un div
-          absoluto. La fila de la barra es `overflow-x-auto` por debajo de `md`
-          —y con overflow-x en auto el navegador también recorta en vertical—,
-          y la sección que la contiene es `lg:overflow-auto`: entre las dos, el
-          desplegable quedaba cortado justo al angostar la ventana. El portal
-          lo saca de ambos recortes y del contexto de apilamiento que crea la
-          barra `sticky z-20`. */}
-      <Popover open={openColor} onOpenChange={setOpenColor}>
-        <PopoverTrigger asChild>
-          <button className={btn} aria-label="Color del texto"><Palette className="size-4" /></button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="flex w-auto gap-1 rounded-lg border-brand-line bg-white p-1 shadow">
-          {TEXT_COLORS.map((c) => (
-            <button key={c} className="size-5 rounded-full border border-brand-line" style={{ background: c }}
-              onClick={() => { editor.chain().focus().setColor(c).run(); setOpenColor(false); }} />
-          ))}
-          <button className="rounded px-1.5 text-[10px] text-brand-ink" onClick={() => { editor.chain().focus().unsetColor().run(); setOpenColor(false); }}>×</button>
-        </PopoverContent>
-      </Popover>
-
-      <Popover open={openHi} onOpenChange={setOpenHi}>
-        <PopoverTrigger asChild>
-          <button className={btn} aria-label="Resaltador"><Highlighter className="size-4" /></button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="flex w-auto gap-1 rounded-lg border-brand-line bg-white p-1 shadow">
-          {HIGHLIGHTS.map((c) => (
-            <button key={c} className="size-5 rounded-full border border-brand-line" style={{ background: c }}
-              onClick={() => { editor.chain().focus().toggleHighlight({ color: c }).run(); setOpenHi(false); }} />
-          ))}
-          <button className="rounded px-1.5 text-[10px] text-brand-ink" onClick={() => { editor.chain().focus().unsetHighlight().run(); setOpenHi(false); }}>×</button>
-        </PopoverContent>
-      </Popover>
-
-      <span className="mx-1 h-4 w-px bg-brand-line" />
-      <button className={btn} data-active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}><Heading1 className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}><Heading2 className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive("heading", { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}><Heading3 className="size-4" /></button>
-
-      <span className="mx-1 h-4 w-px bg-brand-line" />
-      <button className={btn} data-active={editor.isActive({ textAlign: "left" })} onClick={() => editor.chain().focus().setTextAlign("left").run()}><AlignLeft className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive({ textAlign: "center" })} onClick={() => editor.chain().focus().setTextAlign("center").run()}><AlignCenter className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive({ textAlign: "right" })} onClick={() => editor.chain().focus().setTextAlign("right").run()}><AlignRight className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive({ textAlign: "justify" })} onClick={() => editor.chain().focus().setTextAlign("justify").run()}><AlignJustify className="size-4" /></button>
-
-      <span className="mx-1 h-4 w-px bg-brand-line" />
-      <button className={btn} data-active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}><List className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive("taskList")} onClick={() => editor.chain().focus().toggleTaskList().run()}><CheckSquare className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive("blockquote")} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote className="size-4" /></button>
-      <button className={btn} data-active={editor.isActive("codeBlock")} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><Code className="size-4" /></button>
-      <button className={btn} title="Aumentar sangría (en listas)" onClick={() => editor.chain().focus().sinkListItem(editor.isActive("taskItem") ? "taskItem" : "listItem").run()}><Indent className="size-4" /></button>
-      <button className={btn} title="Reducir sangría" onClick={() => editor.chain().focus().liftListItem(editor.isActive("taskItem") ? "taskItem" : "listItem").run()}><Outdent className="size-4" /></button>
-      <button className={btn} title="Línea divisoria" onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus className="size-4" /></button>
-      <button className={btn} title="Limpiar formato" onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}><RemoveFormatting className="size-4" /></button>
-
-      <span className="mx-1 h-4 w-px bg-brand-line" />
-      <button className={btn} data-active={editor.isActive("link")} onClick={addLink}><LinkIcon className="size-4" /></button>
-      <button className={btn} onClick={uploadImage}><ImageIcon className="size-4" /></button>
-      <button className={btn} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon className="size-4" /></button>
-      {inTable ? (
-        <span className="flex items-center gap-0.5 rounded-lg bg-brand-cream/60 px-1 py-0.5 text-[10px] font-semibold text-brand-ink/70">
-          <button className="rounded px-1.5 py-1 hover:bg-white" title="Fila abajo" onClick={() => editor.chain().focus().addRowAfter().run()}>+Fila</button>
-          <button className="rounded px-1.5 py-1 hover:bg-white" title="Columna a la derecha" onClick={() => editor.chain().focus().addColumnAfter().run()}>+Col</button>
-          <button className="rounded px-1.5 py-1 hover:bg-white" title="Eliminar fila" onClick={() => editor.chain().focus().deleteRow().run()}>−Fila</button>
-          <button className="rounded px-1.5 py-1 hover:bg-white" title="Eliminar columna" onClick={() => editor.chain().focus().deleteColumn().run()}>−Col</button>
-          <button className="rounded px-1.5 py-1 hover:bg-white" title="Combinar/dividir celdas" onClick={() => editor.chain().focus().mergeOrSplit().run()}>⊞</button>
-          <button className="rounded px-1.5 py-1 text-red-600 hover:bg-white" title="Eliminar tabla" onClick={() => editor.chain().focus().deleteTable().run()}>×Tabla</button>
-        </span>
-      ) : null}
-
-      <span className="mx-1 h-4 w-px bg-brand-line" />
-      <button className={btn} onClick={() => (editor as any).chain().focus().undo?.().run()}><Undo2 className="size-4" /></button>
-      <button className={btn} onClick={() => (editor as any).chain().focus().redo?.().run()}><Redo2 className="size-4" /></button>
-
-      <span className="mx-1 h-4 w-px bg-brand-line" />
-      <button
-        className={btn}
-        title="Exportar Markdown"
-        onClick={() => {
-          const md = htmlToMarkdown(editor.getHTML());
-          downloadFile(`board-page-${Date.now()}.md`, md, "text/markdown");
-        }}
-      >
-        <Download className="size-4" />
-      </button>
-      <button className={btn} title="Imprimir / PDF" onClick={() => window.print()}>
-        <Printer className="size-4" />
-      </button>
     </div>
   );
 }

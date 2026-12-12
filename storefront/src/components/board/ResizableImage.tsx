@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "@tiptap/extension-image";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { AlignCenter, AlignLeft, AlignRight, Trash2 } from "lucide-react";
+import { urlDeArchivo } from "@/lib/storage-url";
 
 /**
  * Imagen del board con manijas de tamaño y alineación, tipo Google Docs.
@@ -30,6 +31,13 @@ export const ResizableImage = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      // Las imágenes subidas antes de migrar el storage guardan la URL de MinIO,
+      // que ya no existe: se traduce al exportar el HTML (copiar, imprimir). El
+      // atributo guardado no se toca. Ver `urlDeArchivo`.
+      src: {
+        default: null,
+        renderHTML: (attrs) => ({ src: urlDeArchivo(attrs.src) }),
+      },
       width: {
         default: null as number | null,
         parseHTML: (el) => {
@@ -134,7 +142,8 @@ function VistaImagen({ node, updateAttributes, selected, editor, deleteNode }: N
       >
         <img
           ref={imgRef}
-          src={node.attrs.src}
+          // Las imágenes viejas apuntan a MinIO (ya no existe): ver `urlDeArchivo`.
+          src={urlDeArchivo(node.attrs.src)}
           alt={node.attrs.alt ?? ""}
           title={node.attrs.title ?? undefined}
           // Agarrar la imagen en cualquier punto la mueve por el documento.

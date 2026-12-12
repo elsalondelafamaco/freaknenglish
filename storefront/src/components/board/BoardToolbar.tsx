@@ -222,6 +222,7 @@ export function Toolbar({
   const fuente = (editor.getAttributes("textStyle").fontFamily as string | undefined) ?? "";
   const interlineado = interlineadoActual(editor);
 
+  const cerradoConTecla = useRef(false);
   function fijarTamano(n: number) {
     if (!Number.isFinite(n)) return;
     const v = Math.max(1, Math.min(400, Math.round(n * 10) / 10));
@@ -302,17 +303,27 @@ export function Toolbar({
           className={`${SEL} w-12 text-center`}
           onKeyDown={(e) => {
             // Enter aplica y Esc cancela; en los dos casos el cursor vuelve a la
-            // hoja para seguir escribiendo. El blur aplica el tamaño (onBlur) y
-            // el foco se devuelve después del re-render, porque el campo se
-            // vuelve a montar al cambiar el tamaño y se llevaba el foco con él.
+            // hoja para seguir escribiendo. El foco se devuelve en el acto con
+            // `view.focus()`: el `focus()` de TipTap espera un fotograma y, como
+            // este campo se vuelve a montar al cambiar el tamaño, a veces el
+            // cursor no llegaba a la hoja.
             if (e.key === "Enter" || e.key === "Escape") {
               e.preventDefault();
-              if (e.key === "Escape") e.currentTarget.value = String(tamanoActual);
-              e.currentTarget.blur();
-              requestAnimationFrame(() => editor.commands.focus());
+              const n = parseFloat(e.currentTarget.value);
+              cerradoConTecla.current = true;
+              if (e.key === "Enter" && Number.isFinite(n) && n !== tamanoActual) {
+                const v = Math.max(1, Math.min(400, Math.round(n * 10) / 10));
+                editor.chain().setFontSize(`${v}px`).run();
+              }
+              editor.view.focus();
             }
           }}
           onBlur={(e) => {
+            // Si se cerró con Enter/Esc ya está resuelto; si no (clic afuera), se aplica.
+            if (cerradoConTecla.current) {
+              cerradoConTecla.current = false;
+              return;
+            }
             const n = parseFloat(e.currentTarget.value);
             if (Number.isFinite(n) && n !== tamanoActual) fijarTamano(n);
           }}

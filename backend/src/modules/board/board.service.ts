@@ -471,25 +471,36 @@ export class BoardService {
     })
     if (!page) throw new NotFoundException()
     await this.ensureMember(page.boardId, input.userId)
-    const existing = await this.prisma.boardPageOp.findUnique({
-      where: { pageId_clientOpId: { pageId: input.pageId, clientOpId: input.clientOpId } },
+    // Leer el último seq y crear la op tiene que ser atómico por página: con
+    // dos updates a la vez (el mismo profe tecleando rápido, o el socket y el
+    // REST de respaldo mandando la misma op) ambos leían el mismo `last` y el
+    // segundo chocaba con @@unique([pageId, seq]) → 500 y reintentos en el
+    // cliente. El candado de transacción de Postgres serializa solo las ops de
+    // esa página y se suelta solo al terminar la transacción.
+    const { op, created } = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.pageId}))`
+      const existing = await tx.boardPageOp.findUnique({
+        where: { pageId_clientOpId: { pageId: input.pageId, clientOpId: input.clientOpId } },
+      })
+      if (existing) return { op: existing, created: false }
+      const last = await tx.boardPageOp.findFirst({
+        where: { pageId: input.pageId },
+        orderBy: { seq: 'desc' },
+        select: { seq: true },
+      })
+      const op = await tx.boardPageOp.create({
+        data: {
+          pageId: input.pageId,
+          userId: input.userId,
+          clientOpId: input.clientOpId,
+          seq: (last?.seq ?? 0) + 1,
+          update: input.update,
+        },
+      })
+      return { op, created: true }
     })
-    if (existing) return existing
-    const last = await this.prisma.boardPageOp.findFirst({
-      where: { pageId: input.pageId },
-      orderBy: { seq: 'desc' },
-      select: { seq: true },
-    })
-    const seq = (last?.seq ?? 0) + 1
-    const op = await this.prisma.boardPageOp.create({
-      data: {
-        pageId: input.pageId,
-        userId: input.userId,
-        clientOpId: input.clientOpId,
-        seq,
-        update: input.update,
-      },
-    })
+    if (!created) return op
+    const seq = op.seq
     await this.prisma.boardPage.update({
       where: { id: input.pageId },
       data: { updatedAt: new Date() },

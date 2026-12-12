@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import * as Y from "yjs";
-import { createFileRoute, useParams } from "@tanstack/react-router";
+import { createFileRoute, useBlocker, useParams } from "@tanstack/react-router";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -89,6 +89,20 @@ function BoardPage() {
     ultimoAviso.current = msg;
     toast.error(msg, { duration: 15000 });
   }, [guardado.error]);
+
+  // Mientras diga "Guardando…" hay cambios que solo existen en este navegador.
+  // Si se recarga o se cierra la pestaña en ese momento se pierden, y con Yjs
+  // se pierde también lo escrito DESPUÉS (las operaciones siguientes dependen
+  // de la que no llegó). Se avisa antes de salir: al cerrar o recargar con el
+  // aviso del navegador, y al navegar dentro de la app con una confirmación.
+  useBlocker({
+    shouldBlockFn: () =>
+      !window.confirm(
+        "Todavía se está guardando lo último que escribiste. Si sales ahora puede perderse. ¿Salir igual?",
+      ),
+    enableBeforeUnload: () => guardado.pendientes > 0,
+    disabled: guardado.pendientes === 0,
+  });
 
   const editor = useEditor(
     {

@@ -69,6 +69,9 @@ async function bootstrap() {
   for (const ruta of ['/api/v1/public/wompi/webhook', '/api/v1/checkout/wompi/webhook']) {
     app.use(ruta, express.raw({ type: 'application/json', limit: '1mb' }))
   }
+  // Un Wrap puede pesar hasta 5 MB, y al viajar como JSON crece (comillas y
+  // saltos de línea escapados). Solo esta ruta necesita más espacio.
+  app.use('/api/v1/admin/wraps', express.json({ limit: '8mb' }))
   app.use(express.json({ limit: '5mb' }))
   app.use(express.urlencoded({ extended: true, limit: '5mb' }))
 

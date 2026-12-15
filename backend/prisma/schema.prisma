@@ -1001,3 +1001,26 @@ model LabGame {
   @@index([level, position])
   @@map("lab_games")
 }
+
+/// Freakn' Wrap: la página de fin de año de un alumno. Se abre por link, sin
+/// cuenta, así que NO se relaciona con `User` (los exalumnos ya no tienen).
+model Wrap {
+  id        String   @id @default(uuid())
+  /// Lo único que abre el Wrap. El nombre que va después en el link es adorno.
+  codigo    String   @unique
+  /// Nombre de pila para el link (`sebastian`). Cambiarlo no rompe links viejos.
+  slug      String
+  nombre    String
+  /// 'activo' | 'exalumno'
+  grupo     String
+  /// Nombre del archivo subido, normalizado. Volver a subirlo reemplaza el HTML.
+  archivo   String
+  /// La página completa (fotos incluidas). Nunca va en los listados.
+  html      String   @db.Text
+  bytes     Int
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([grupo, archivo])
+  @@map("wraps")
+}

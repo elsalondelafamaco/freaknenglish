@@ -293,6 +293,22 @@ export type PromoInput = Partial<
   Omit<PromoAdmin, "id" | "redemptions" | "estado" | "createdAt">
 >;
 
+// ─── Freakn' Wrap ──────────────────────────────────────────────────────
+
+export type GrupoWrap = "activo" | "exalumno";
+export type Wrap = {
+  id: string;
+  /** Lo único que abre el Wrap; el slug solo adorna el link. */
+  codigo: string;
+  slug: string;
+  nombre: string;
+  grupo: GrupoWrap;
+  archivo: string;
+  bytes: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
 // ─── Freakn Lab ────────────────────────────────────────────────────────
 // Práctica libre: ninguna de estas llamadas guarda puntajes ni progreso.
 export type LabNivel = "beginner" | "intermediate";
@@ -830,6 +846,11 @@ export const adminApi = {
   crearPromo: (body: PromoInput) => apiPost<PromoAdmin>("/admin/promotions", body),
   actualizarPromo: (id: string, body: PromoInput) => apiPatch<PromoAdmin>(`/admin/promotions/${id}`, body),
   borrarPromo: (id: string) => apiDelete<{ ok: boolean }>(`/admin/promotions/${id}`),
+  wraps: () => apiGet<Wrap[]>("/admin/wraps"),
+  subirWrap: (body: { archivo: string; grupo: GrupoWrap; nombre?: string; html: string }) =>
+    apiPost<{ wrap: Wrap; reemplazado: boolean }>("/admin/wraps", body),
+  actualizarWrap: (id: string, body: { nombre?: string; grupo?: GrupoWrap }) => apiPatch<Wrap>(`/admin/wraps/${id}`, body),
+  borrarWrap: (id: string) => apiDelete<{ ok: boolean }>(`/admin/wraps/${id}`),
   labJuegos: () => apiGet<LabJuegoAdmin[]>("/admin/lab/games"),
   labJuego: (id: string) => apiGet<LabJuegoAdminConHtml>(`/admin/lab/games/${id}`),
   crearLabJuego: (body: LabJuegoInput) => apiPost<LabJuegoAdmin>("/admin/lab/games", body),

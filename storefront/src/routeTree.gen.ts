@@ -16,7 +16,9 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as WrapIndexRouteImport } from './routes/wrap.index'
 import { Route as CheckoutIndexRouteImport } from './routes/checkout.index'
+import { Route as WrapLinkRouteImport } from './routes/wrap.$link'
 import { Route as CheckoutReturnRouteImport } from './routes/checkout.return'
 import { Route as CheckoutPlanIdRouteImport } from './routes/checkout.$planId'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
@@ -38,6 +40,7 @@ import { Route as AuthenticatedBoardsBoardIdRouteImport } from './routes/_authen
 import { Route as AuthenticatedAppSubscribeRouteImport } from './routes/_authenticated/app.subscribe'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
 import { Route as AuthenticatedAppCalendarRouteImport } from './routes/_authenticated/app.calendar'
+import { Route as AuthenticatedAdminWrapsRouteImport } from './routes/_authenticated/admin.wraps'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin.users'
 import { Route as AuthenticatedAdminSurveysRouteImport } from './routes/_authenticated/admin.surveys'
 import { Route as AuthenticatedAdminStorageRouteImport } from './routes/_authenticated/admin.storage'
@@ -109,9 +112,19 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WrapIndexRoute = WrapIndexRouteImport.update({
+  id: '/wrap/',
+  path: '/wrap/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CheckoutIndexRoute = CheckoutIndexRouteImport.update({
   id: '/checkout/',
   path: '/checkout/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WrapLinkRoute = WrapLinkRouteImport.update({
+  id: '/wrap/$link',
+  path: '/wrap/$link',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CheckoutReturnRoute = CheckoutReturnRouteImport.update({
@@ -231,6 +244,11 @@ const AuthenticatedAppCalendarRoute =
     path: '/calendar',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const AuthenticatedAdminWrapsRoute = AuthenticatedAdminWrapsRouteImport.update({
+  id: '/wraps',
+  path: '/wraps',
+  getParentRoute: () => AuthenticatedAdminRoute,
+} as any)
 const AuthenticatedAdminUsersRoute = AuthenticatedAdminUsersRouteImport.update({
   id: '/users',
   path: '/users',
@@ -458,7 +476,9 @@ export interface FileRoutesByFullPath {
   '/auth/callback': typeof AuthCallbackRoute
   '/checkout/$planId': typeof CheckoutPlanIdRoute
   '/checkout/return': typeof CheckoutReturnRoute
+  '/wrap/$link': typeof WrapLinkRoute
   '/checkout/': typeof CheckoutIndexRoute
+  '/wrap/': typeof WrapIndexRoute
   '/admin/calendar': typeof AuthenticatedAdminCalendarRoute
   '/admin/carts': typeof AuthenticatedAdminCartsRoute
   '/admin/cleanup': typeof AuthenticatedAdminCleanupRoute
@@ -475,6 +495,7 @@ export interface FileRoutesByFullPath {
   '/admin/storage': typeof AuthenticatedAdminStorageRoute
   '/admin/surveys': typeof AuthenticatedAdminSurveysRoute
   '/admin/users': typeof AuthenticatedAdminUsersRouteWithChildren
+  '/admin/wraps': typeof AuthenticatedAdminWrapsRoute
   '/app/calendar': typeof AuthenticatedAppCalendarRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/subscribe': typeof AuthenticatedAppSubscribeRoute
@@ -521,7 +542,9 @@ export interface FileRoutesByTo {
   '/auth/callback': typeof AuthCallbackRoute
   '/checkout/$planId': typeof CheckoutPlanIdRoute
   '/checkout/return': typeof CheckoutReturnRoute
+  '/wrap/$link': typeof WrapLinkRoute
   '/checkout': typeof CheckoutIndexRoute
+  '/wrap': typeof WrapIndexRoute
   '/admin/calendar': typeof AuthenticatedAdminCalendarRoute
   '/admin/carts': typeof AuthenticatedAdminCartsRoute
   '/admin/cleanup': typeof AuthenticatedAdminCleanupRoute
@@ -537,6 +560,7 @@ export interface FileRoutesByTo {
   '/admin/site': typeof AuthenticatedAdminSiteRoute
   '/admin/storage': typeof AuthenticatedAdminStorageRoute
   '/admin/surveys': typeof AuthenticatedAdminSurveysRoute
+  '/admin/wraps': typeof AuthenticatedAdminWrapsRoute
   '/app/calendar': typeof AuthenticatedAppCalendarRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/subscribe': typeof AuthenticatedAppSubscribeRoute
@@ -588,7 +612,9 @@ export interface FileRoutesById {
   '/auth/callback': typeof AuthCallbackRoute
   '/checkout/$planId': typeof CheckoutPlanIdRoute
   '/checkout/return': typeof CheckoutReturnRoute
+  '/wrap/$link': typeof WrapLinkRoute
   '/checkout/': typeof CheckoutIndexRoute
+  '/wrap/': typeof WrapIndexRoute
   '/_authenticated/admin/calendar': typeof AuthenticatedAdminCalendarRoute
   '/_authenticated/admin/carts': typeof AuthenticatedAdminCartsRoute
   '/_authenticated/admin/cleanup': typeof AuthenticatedAdminCleanupRoute
@@ -605,6 +631,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/storage': typeof AuthenticatedAdminStorageRoute
   '/_authenticated/admin/surveys': typeof AuthenticatedAdminSurveysRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRouteWithChildren
+  '/_authenticated/admin/wraps': typeof AuthenticatedAdminWrapsRoute
   '/_authenticated/app/calendar': typeof AuthenticatedAppCalendarRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
   '/_authenticated/app/subscribe': typeof AuthenticatedAppSubscribeRoute
@@ -656,7 +683,9 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/checkout/$planId'
     | '/checkout/return'
+    | '/wrap/$link'
     | '/checkout/'
+    | '/wrap/'
     | '/admin/calendar'
     | '/admin/carts'
     | '/admin/cleanup'
@@ -673,6 +702,7 @@ export interface FileRouteTypes {
     | '/admin/storage'
     | '/admin/surveys'
     | '/admin/users'
+    | '/admin/wraps'
     | '/app/calendar'
     | '/app/settings'
     | '/app/subscribe'
@@ -719,7 +749,9 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/checkout/$planId'
     | '/checkout/return'
+    | '/wrap/$link'
     | '/checkout'
+    | '/wrap'
     | '/admin/calendar'
     | '/admin/carts'
     | '/admin/cleanup'
@@ -735,6 +767,7 @@ export interface FileRouteTypes {
     | '/admin/site'
     | '/admin/storage'
     | '/admin/surveys'
+    | '/admin/wraps'
     | '/app/calendar'
     | '/app/settings'
     | '/app/subscribe'
@@ -785,7 +818,9 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/checkout/$planId'
     | '/checkout/return'
+    | '/wrap/$link'
     | '/checkout/'
+    | '/wrap/'
     | '/_authenticated/admin/calendar'
     | '/_authenticated/admin/carts'
     | '/_authenticated/admin/cleanup'
@@ -802,6 +837,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/storage'
     | '/_authenticated/admin/surveys'
     | '/_authenticated/admin/users'
+    | '/_authenticated/admin/wraps'
     | '/_authenticated/app/calendar'
     | '/_authenticated/app/settings'
     | '/_authenticated/app/subscribe'
@@ -849,7 +885,9 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   CheckoutPlanIdRoute: typeof CheckoutPlanIdRoute
   CheckoutReturnRoute: typeof CheckoutReturnRoute
+  WrapLinkRoute: typeof WrapLinkRoute
   CheckoutIndexRoute: typeof CheckoutIndexRoute
+  WrapIndexRoute: typeof WrapIndexRoute
   CheckoutSchedulePlanIdRoute: typeof CheckoutSchedulePlanIdRoute
 }
 
@@ -904,11 +942,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/wrap/': {
+      id: '/wrap/'
+      path: '/wrap'
+      fullPath: '/wrap/'
+      preLoaderRoute: typeof WrapIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/checkout/': {
       id: '/checkout/'
       path: '/checkout'
       fullPath: '/checkout/'
       preLoaderRoute: typeof CheckoutIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/wrap/$link': {
+      id: '/wrap/$link'
+      path: '/wrap/$link'
+      fullPath: '/wrap/$link'
+      preLoaderRoute: typeof WrapLinkRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/checkout/return': {
@@ -1057,6 +1109,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/app/calendar'
       preLoaderRoute: typeof AuthenticatedAppCalendarRouteImport
       parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/admin/wraps': {
+      id: '/_authenticated/admin/wraps'
+      path: '/wraps'
+      fullPath: '/admin/wraps'
+      preLoaderRoute: typeof AuthenticatedAdminWrapsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/users': {
       id: '/_authenticated/admin/users'
@@ -1346,6 +1405,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminStorageRoute: typeof AuthenticatedAdminStorageRoute
   AuthenticatedAdminSurveysRoute: typeof AuthenticatedAdminSurveysRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRouteWithChildren
+  AuthenticatedAdminWrapsRoute: typeof AuthenticatedAdminWrapsRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
   AuthenticatedAdminPlansIndexRoute: typeof AuthenticatedAdminPlansIndexRoute
 }
@@ -1367,6 +1427,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminStorageRoute: AuthenticatedAdminStorageRoute,
   AuthenticatedAdminSurveysRoute: AuthenticatedAdminSurveysRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRouteWithChildren,
+  AuthenticatedAdminWrapsRoute: AuthenticatedAdminWrapsRoute,
   AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
   AuthenticatedAdminPlansIndexRoute: AuthenticatedAdminPlansIndexRoute,
 }
@@ -1498,7 +1559,9 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   CheckoutPlanIdRoute: CheckoutPlanIdRoute,
   CheckoutReturnRoute: CheckoutReturnRoute,
+  WrapLinkRoute: WrapLinkRoute,
   CheckoutIndexRoute: CheckoutIndexRoute,
+  WrapIndexRoute: WrapIndexRoute,
   CheckoutSchedulePlanIdRoute: CheckoutSchedulePlanIdRoute,
 }
 export const routeTree = rootRouteImport

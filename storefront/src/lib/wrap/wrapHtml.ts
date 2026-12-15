@@ -8,7 +8,7 @@
 
 const SITE_URL = "https://freaknenglish.com";
 const TITULO = "Tu Freakn' Wrap 2026";
-const DESCRIPCION = "Tu año en Freakn' English, hecho solo para ti.";
+const DESCRIPCION = "Tu año en Freaknenglish, hecho solo para ti.";
 /** Si se cambia la imagen hay que cambiarle el nombre: WhatsApp guarda la anterior. */
 const IMAGEN = `${SITE_URL}/og-wrap-2026.png`;
 const WHATSAPP = "573012646770";
@@ -34,7 +34,7 @@ function etiquetas(url: string) {
     ["og:image:alt", TITULO],
     ["og:url", url],
     ["og:type", "website"],
-    ["og:site_name", "Freakn' English"],
+    ["og:site_name", "Freaknenglish"],
     ["og:locale", "es_CO"],
   ];
   return [
@@ -152,14 +152,14 @@ a:focus-visible{outline:3px solid #0B0B0B;outline-offset:2px;box-shadow:0 0 0 7p
 </style>
 </head>
 <body>
-<div class="banda">${CINTA}<a class="logo" href="/" aria-label="Freakn' English, ir al inicio"><img src="/logo-freakn.svg" alt="Freakn'" width="114" height="34"></a></div>
+<div class="banda">${CINTA}<a class="logo" href="/" aria-label="Freaknenglish, ir al inicio"><img src="/logo-freakn.svg" alt="Freakn'" width="114" height="34"></a></div>
 <main>
 <h1>${a.h1}</h1>
 <p>${a.texto}</p>
 <div class="salida">
 <p>${a.ayuda}</p>
 <a class="boton" href="${atributo(wa)}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>${a.boton}</a>
-<a class="otro" href="/">Conocer Freakn' English</a>
+<a class="otro" href="/">Conocer Freaknenglish</a>
 </div>
 </main>
 </body>

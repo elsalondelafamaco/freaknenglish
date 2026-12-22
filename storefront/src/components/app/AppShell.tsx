@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
   Bot,
+  CalendarClock,
   CalendarDays,
   ClipboardCheck,
   Clock,
@@ -122,6 +123,7 @@ const ADMIN_GROUPS: readonly NavGroup[] = [
     label: "Operación",
     items: [
       { to: "/admin/calendar", label: "Calendario", tKey: "nav.calendar", icon: CalendarDays },
+      { to: "/admin/reservas", label: "Reservas de cupo", tKey: "nav.reservas", icon: CalendarClock },
       { to: "/admin/schedule-health", label: "Salud del horario", tKey: "nav.scheduleHealth", icon: HeartPulse },
       { to: "/admin/surveys", label: "Encuestas", tKey: "nav.surveys", icon: Smile },
       { to: "/admin/notifications", label: "Notificaciones", tKey: "nav.notifications", icon: Mail },

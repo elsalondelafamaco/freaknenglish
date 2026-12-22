@@ -347,7 +347,12 @@ export class WompiService {
         this.log.log(`[finalize] usuario invitado/creado para checkout guest: user=${userId} email=${email}`)
       }
       this.log.log(`[finalize] APROBADO — activando plan=${intent.planId} para user=${userId}`)
-      await this.subs.activateForUser(userId, intent.planId)
+      // Pago de una reserva de cupo: si quien paga empieza más adelante, el plan
+      // arranca en esa fecha y no el día del pago (como en "Reactivar alumno").
+      const reservaDelPago = intent.reservaId
+        ? await this.prisma.reservaCupo.findUnique({ where: { id: intent.reservaId }, select: { startsOn: true } })
+        : null
+      await this.subs.activateForUser(userId, intent.planId, { inicio: reservaDelPago?.startsOn ?? null })
       // Débito automático: activa el de este pago (si lo pidió) y limpia los
       // rechazos. Ya con el plan activado, y sin poder romper la activación.
       await this.debito
@@ -373,6 +378,7 @@ export class WompiService {
           // La marca viene congelada del checkout a propósito: recalcularla aquí
           // podría contradecir lo que se le mostró al estudiante al pagar.
           esRenovacion: (intent as any).esRenovacion === true,
+          reservaId: intent.reservaId,
         })
       } catch (e) {
         this.log.error(`materializePurchase failed for intent ${intent.id}: ${(e as Error).message}`)

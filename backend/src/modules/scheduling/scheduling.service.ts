@@ -175,7 +175,13 @@ export class SchedulingService {
    * profesor asignado. Idempotente: no duplica clases en el mismo instante.
    * Es la fuente de las clases que ve el calendario y que alimenta la nómina.
    */
-  async ensureUpcomingClasses(studentId: string): Promise<{ created: number }> {
+  async ensureUpcomingClasses(
+    studentId: string,
+    opts?: {
+      /** Fecha de inicio acordada (reserva de cupo): no se generan clases antes de ella. */
+      desde?: Date | null
+    },
+  ): Promise<{ created: number }> {
     const user = await this.prisma.user.findUnique({
       where: { id: studentId },
       include: { subscription: true },
@@ -207,7 +213,11 @@ export class SchedulingService {
     // 10, no tiene por qué haber clase el 9.
     const inicioVigencia = user.subscription.startedAt
     const noNantesDe = new Date(
-      Math.max(this.startOfTomorrowBogota().getTime(), inicioVigencia?.getTime() ?? 0),
+      Math.max(
+        this.startOfTomorrowBogota().getTime(),
+        inicioVigencia?.getTime() ?? 0,
+        opts?.desde?.getTime() ?? 0,
+      ),
     )
     // Ni después de que termine: antes se generaban 4 semanas fijas contadas
     // desde hoy, así que a un plan que vencía el 31 le aparecían clases de
@@ -628,6 +638,29 @@ export class SchedulingService {
     return encaje.blandos
   }
 
+  /**
+   * Valida un horario + profesor para una RESERVA DE CUPO, sin tocar nada.
+   *
+   * Mismas reglas que la asignación del admin: la ventana, la cantidad del plan y
+   * el máximo por día se validan igual, y un choque DURO (la hora ya es de otro
+   * alumno, de otra reserva o de un pago en curso) lanza. La disponibilidad sin
+   * pintar del profesor solo se devuelve como aviso. No excluye a nadie: ni las
+   * franjas retenidas de la propia cuenta, que chocarían con el único de la base.
+   */
+  async validarHorarioParaReserva(
+    teacherId: string,
+    blocks: ScheduleBlock[],
+    daysPerWeek: number,
+    durationMin = CLASS_DURATION_MIN,
+  ): Promise<string[]> {
+    await this.slots.validateSelection(blocks, daysPerWeek, durationMin)
+    const encaje = await this.comprobarEncaje(teacherId, blocks, durationMin, '')
+    if (encaje.duros.length > 0) {
+      throw new BadRequestException(`No se puede reservar: ${encaje.duros.join('; ')}.`)
+    }
+    return encaje.blandos
+  }
+
   /** Avisa a estudiante y profesor de la asignación (envoltorio público). */
   avisarAsignacion(studentId: string, teacherId: string, dedupeSuffix: string) {
     return this.notifyTeacherAssigned(studentId, teacherId, dedupeSuffix)
@@ -767,6 +800,7 @@ export class SchedulingService {
     studentId: string,
     blocks: ScheduleBlock[],
     durationMin: number,
+    inicioAcordado?: Date | null,
   ): Promise<{ eliminadas: number; creadas: number }> {
     const desde = this.startOfTomorrowBogota()
     const futuras = await this.prisma.class.findMany({
@@ -798,7 +832,7 @@ export class SchedulingService {
         data: { endsAt: new Date(c.startsAt.getTime() + durationMin * 60 * 1000) },
       })
     }
-    const { created } = await this.ensureUpcomingClasses(studentId)
+    const { created } = await this.ensureUpcomingClasses(studentId, { desde: inicioAcordado })
     return { eliminadas: sobran.length, creadas: created }
   }
 
@@ -908,11 +942,17 @@ export class SchedulingService {
     slots: Array<{ weekday: number; startsAt: string; endsAt: string }>,
   ) {
     const ocupadas = await this.prisma.scheduleSlot.findMany({
-      where: { teacherId, status: { in: ['pending', 'active', 'held'] }, studentId: { not: null } },
+      where: {
+        teacherId,
+        // Las reservas de cupo también cuentan: despintar su hora deja a alguien
+        // sin el horario que se le prometió.
+        OR: [{ status: { in: ['pending', 'active', 'held'] }, studentId: { not: null } }, { status: 'reserved' }],
+      },
       select: {
         weekday: true,
         hour: true,
         student: { select: { fullName: true, classDurationMin: true } },
+        reserva: { select: { nombre: true } },
       },
       orderBy: [{ weekday: 'asc' }, { hour: 'asc' }],
     })
@@ -922,7 +962,7 @@ export class SchedulingService {
         weekday: o.weekday,
         hour: o.hour,
         durationMin: o.student?.classDurationMin ?? 50,
-        studentName: o.student?.fullName ?? null,
+        studentName: o.student?.fullName ?? (o.reserva ? `Reserva de ${o.reserva.nombre}` : null),
       }))
 
     await this.prisma.teacherAvailability.deleteMany({ where: { teacherId } })
@@ -1242,6 +1282,147 @@ export class SchedulingService {
     return { mode: faltantes > 0 ? 'manual' : 'auto' }
   }
 
+  /**
+   * El pago de una reserva de cupo se aprobó: las franjas retenidas pasan a ser
+   * el horario ACTIVO de quien pagó, con el profesor de la reserva.
+   *
+   * Devuelve `null` si no se pudo honrar (la reserva no existe, o ya no quedan
+   * sus franjas y alguien se llevó la hora): el llamador sigue con la compra
+   * normal, así que quien pagó nunca se queda sin horario por esto.
+   */
+  private async materializarReserva(
+    userId: string,
+    intent: { id: string; reservaId: string; scheduleJson?: unknown },
+  ): Promise<{ mode: 'auto'; teacherId: string } | null> {
+    const reserva = await this.prisma.reservaCupo.findUnique({
+      where: { id: intent.reservaId },
+      include: { slots: { where: { status: 'reserved' } } },
+    })
+    if (!reserva) return null
+    // Pagada ya por esta misma vía (webhook repetido): no se vuelve a tocar.
+    if (reserva.status === 'pagada' && reserva.paidIntentId !== intent.id) return null
+
+    const deseadas = ((intent.scheduleJson as SlotRef[] | null) ?? []).map((b) => ({ weekday: b.weekday, hour: b.hour }))
+    const blocks = deseadas.length > 0 ? deseadas : reserva.slots.map((b) => ({ weekday: b.weekday, hour: b.hour }))
+    if (blocks.length === 0) return null
+
+    const teacherId = reserva.teacherId
+    const intactas = reserva.slots.length === blocks.length
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        // Lo que tuviera de antes (franjas retenidas de otra época) se reemplaza.
+        await tx.scheduleSlot.deleteMany({ where: { studentId: userId } })
+        if (intactas) {
+          await tx.scheduleSlot.updateMany({
+            where: { reservaId: reserva.id, status: 'reserved' },
+            data: { studentId: userId, status: 'active', holdExpiresAt: null, reservaId: null },
+          })
+        } else {
+          // La reserva venció o se canceló mientras pagaba y soltó sus franjas:
+          // se intentan recrear con el MISMO profesor. Si otro ya las tomó, el
+          // único de la base lo impide y se cae al flujo normal.
+          await tx.scheduleSlot.deleteMany({ where: { reservaId: reserva.id } })
+          for (const b of blocks) {
+            await tx.scheduleSlot.create({
+              data: { teacherId, studentId: userId, weekday: b.weekday, hour: b.hour, status: 'active' },
+            })
+          }
+        }
+        await tx.reservaCupo.update({
+          where: { id: reserva.id },
+          data: { status: 'pagada', userId, paidIntentId: intent.id, paidAt: new Date() },
+        })
+      })
+    } catch (e) {
+      this.log.warn(`Reserva ${reserva.id} no se pudo reclamar (${(e as Error).message}); sigue la compra normal`)
+      return null
+    }
+
+    const previo = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { assignedTeacherId: true, classDurationMin: true },
+    })
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        assignedTeacherId: teacherId,
+        scheduleAssignmentStatus: 'auto_assigned',
+        schedulePreferences: blocks as any, // espejo de lectura
+      },
+    })
+    if (previo?.assignedTeacherId && previo.assignedTeacherId !== teacherId) {
+      await this.mudarClasesYAula(userId, teacherId, previo.assignedTeacherId)
+    }
+    await this.notifyTeacherAssigned(userId, teacherId, `purchase:${intent.id}`)
+    // Rehace las clases futuras con el horario nuevo y NUNCA antes de la fecha de
+    // inicio acordada (la suscripción ya arranca ahí si pagó antes; esto cubre al
+    // alumno que ya tenía un plan corriendo con otro horario).
+    await this.recalcularClasesFuturas(userId, blocks, previo?.classDurationMin ?? CLASS_DURATION_MIN, reserva.startsOn)
+    this.log.log(`Reserva de cupo ${reserva.id} reclamada por user=${userId} (intent ${intent.id})`)
+    return { mode: 'auto' as const, teacherId }
+  }
+
+  /**
+   * "Ya pagó por otro lado": las franjas de una reserva pasan a ser el horario de
+   * una cuenta de estudiante existente, con el profesor de la reserva. El plan lo
+   * activa el admin como siempre (Suscripción / Reactivar): aquí solo se fija el
+   * horario, y si el plan ya está activo se generan las clases desde el inicio
+   * acordado.
+   */
+  async asignarReservaAEstudiante(reservaId: string, studentId: string) {
+    const [reserva, student] = await Promise.all([
+      this.prisma.reservaCupo.findUnique({
+        where: { id: reservaId },
+        include: { slots: { where: { status: 'reserved' } } },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: studentId },
+        include: { subscription: { include: { plan: true } } },
+      }),
+    ])
+    if (!reserva) throw new NotFoundException('Reserva no encontrada')
+    if (reserva.status !== 'activa' || reserva.slots.length === 0) {
+      throw new BadRequestException('Solo se puede marcar como pagada una reserva vigente')
+    }
+    if (!student || student.role !== 'student' || student.deletedAt || student.disabledAt) {
+      throw new BadRequestException('Elige una cuenta de estudiante activa')
+    }
+    const blocks: ScheduleBlock[] = reserva.slots.map((b) => ({ weekday: b.weekday, hour: b.hour }))
+    const teacherId = reserva.teacherId
+    const profeAnterior = student.assignedTeacherId
+
+    await this.prisma.$transaction([
+      this.prisma.scheduleSlot.deleteMany({ where: { studentId } }),
+      this.prisma.scheduleSlot.updateMany({
+        where: { reservaId: reserva.id, status: 'reserved' },
+        data: { studentId, status: 'active', holdExpiresAt: null, reservaId: null },
+      }),
+      this.prisma.reservaCupo.update({
+        where: { id: reserva.id },
+        data: { status: 'pagada', userId: studentId, paidAt: new Date() },
+      }),
+      this.prisma.user.update({
+        where: { id: studentId },
+        data: {
+          assignedTeacherId: teacherId,
+          scheduleAssignmentStatus: 'auto_assigned',
+          schedulePreferences: blocks as any,
+        },
+      }),
+    ])
+
+    const durationMin = student.classDurationMin ?? CLASS_DURATION_MIN
+    const suscripcionActiva = student.subscription?.status === 'active'
+    const recalculo = suscripcionActiva
+      ? await this.recalcularClasesFuturas(studentId, blocks, durationMin, reserva.startsOn)
+      : { eliminadas: 0, creadas: 0 }
+    if (teacherId !== profeAnterior) await this.mudarClasesYAula(studentId, teacherId, profeAnterior)
+    await this.notifyTeacherAssigned(studentId, teacherId, `reserva:${reserva.id}`).catch((e) =>
+      this.log.error(`Aviso de reserva ${reserva.id}: ${(e as Error).message}`),
+    )
+    return { ok: true, suscripcionActiva, clasesCreadas: recalculo.creadas }
+  }
+
   // ── Compra: materialización del horario tras pago aprobado ─────────
   /**
    * Idempotente (la llama finalizeTransaction). Orden de resolución:
@@ -1252,8 +1433,15 @@ export class SchedulingService {
    */
   async materializePurchase(
     userId: string,
-    intent: { id: string; scheduleJson?: unknown; esRenovacion?: boolean },
+    intent: { id: string; scheduleJson?: unknown; esRenovacion?: boolean; reservaId?: string | null },
   ) {
+    // Pago de una reserva de cupo: sus franjas ya estaban retenidas, se
+    // reclaman PRIMERO. Si no se puede (se canceló mientras pagaba y otro tomó la
+    // hora), cae al flujo normal de abajo y el pago no se pierde.
+    if (intent.reservaId) {
+      const r = await this.materializarReserva(userId, intent as { id: string; reservaId: string; scheduleJson?: unknown })
+      if (r) return r
+    }
     // Una renovación jamás recalcula profesor. `sameSet` no basta como garantía:
     // es solo el camino feliz. Si entre el pago y el webhook cambió algo (se le
     // liberó el hold, el admin le tocó el horario), el conjunto deja de

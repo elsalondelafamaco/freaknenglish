@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
 import type { Promotion } from '@prisma/client'
 import { PrismaService } from '../../prisma/prisma.service'
-import { Atribucion, cumpleAtribucion, estaVigente, mejorPromo, PlanPrecio, PrecioPromo } from './promo-precio'
+import { aplicaAPlan, Atribucion, cumpleAtribucion, estaVigente, mejorPromo, PlanPrecio, precioConPromo, PrecioPromo } from './promo-precio'
 
 export type EstadoPromo = 'activa' | 'programada' | 'vencida' | 'pausada' | 'agotada'
 
@@ -246,5 +246,23 @@ export class PromotionsService {
     const ahora = new Date()
     const vigentes = filas.filter((p) => estaVigente(p, ahora, usos.get(p.id) ?? 0))
     return mejorPromo(vigentes, plan, trmCop, esRenovacion, atr)
+  }
+
+  /**
+   * La promo que el admin fijó en una RESERVA DE CUPO. Es un compromiso con quien
+   * reservó, así que se respeta aunque la campaña ya haya pasado de fechas o
+   * llegado a su tope de usos: solo se exige que siga encendida y que aplique al
+   * plan. Se consulta sin caché porque aquí se decide dinero.
+   */
+  async deReserva(
+    promotionId: string,
+    plan: PlanPrecio & { id: string },
+    trmCop: number,
+  ): Promise<{ promo: Promotion; precio: PrecioPromo } | null> {
+    const promo = await this.prisma.promotion.findUnique({ where: { id: promotionId } })
+    if (!promo || !promo.isActive) return null
+    if (!aplicaAPlan(promo, plan.id, false)) return null
+    const precio = precioConPromo(plan, trmCop, promo)
+    return precio.descuentoCop > 0 ? { promo, precio } : null
   }
 }

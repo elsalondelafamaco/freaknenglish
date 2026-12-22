@@ -19,6 +19,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as WrapIndexRouteImport } from './routes/wrap.index'
 import { Route as CheckoutIndexRouteImport } from './routes/checkout.index'
 import { Route as WrapLinkRouteImport } from './routes/wrap.$link'
+import { Route as ReservaCodigoRouteImport } from './routes/reserva.$codigo'
 import { Route as CheckoutReturnRouteImport } from './routes/checkout.return'
 import { Route as CheckoutPlanIdRouteImport } from './routes/checkout.$planId'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
@@ -48,6 +49,7 @@ import { Route as AuthenticatedAdminSiteRouteImport } from './routes/_authentica
 import { Route as AuthenticatedAdminScheduleHealthRouteImport } from './routes/_authenticated/admin.schedule-health'
 import { Route as AuthenticatedAdminScheduleRouteImport } from './routes/_authenticated/admin.schedule'
 import { Route as AuthenticatedAdminResourcesRouteImport } from './routes/_authenticated/admin.resources'
+import { Route as AuthenticatedAdminReservasRouteImport } from './routes/_authenticated/admin.reservas'
 import { Route as AuthenticatedAdminPromosRouteImport } from './routes/_authenticated/admin.promos'
 import { Route as AuthenticatedAdminPayrollRouteImport } from './routes/_authenticated/admin.payroll'
 import { Route as AuthenticatedAdminNotificationsRouteImport } from './routes/_authenticated/admin.notifications'
@@ -125,6 +127,11 @@ const CheckoutIndexRoute = CheckoutIndexRouteImport.update({
 const WrapLinkRoute = WrapLinkRouteImport.update({
   id: '/wrap/$link',
   path: '/wrap/$link',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReservaCodigoRoute = ReservaCodigoRouteImport.update({
+  id: '/reserva/$codigo',
+  path: '/reserva/$codigo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CheckoutReturnRoute = CheckoutReturnRouteImport.update({
@@ -287,6 +294,12 @@ const AuthenticatedAdminResourcesRoute =
   AuthenticatedAdminResourcesRouteImport.update({
     id: '/resources',
     path: '/resources',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminReservasRoute =
+  AuthenticatedAdminReservasRouteImport.update({
+    id: '/reservas',
+    path: '/reservas',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
 const AuthenticatedAdminPromosRoute =
@@ -476,6 +489,7 @@ export interface FileRoutesByFullPath {
   '/auth/callback': typeof AuthCallbackRoute
   '/checkout/$planId': typeof CheckoutPlanIdRoute
   '/checkout/return': typeof CheckoutReturnRoute
+  '/reserva/$codigo': typeof ReservaCodigoRoute
   '/wrap/$link': typeof WrapLinkRoute
   '/checkout/': typeof CheckoutIndexRoute
   '/wrap/': typeof WrapIndexRoute
@@ -488,6 +502,7 @@ export interface FileRoutesByFullPath {
   '/admin/notifications': typeof AuthenticatedAdminNotificationsRoute
   '/admin/payroll': typeof AuthenticatedAdminPayrollRoute
   '/admin/promos': typeof AuthenticatedAdminPromosRoute
+  '/admin/reservas': typeof AuthenticatedAdminReservasRoute
   '/admin/resources': typeof AuthenticatedAdminResourcesRoute
   '/admin/schedule': typeof AuthenticatedAdminScheduleRoute
   '/admin/schedule-health': typeof AuthenticatedAdminScheduleHealthRoute
@@ -542,6 +557,7 @@ export interface FileRoutesByTo {
   '/auth/callback': typeof AuthCallbackRoute
   '/checkout/$planId': typeof CheckoutPlanIdRoute
   '/checkout/return': typeof CheckoutReturnRoute
+  '/reserva/$codigo': typeof ReservaCodigoRoute
   '/wrap/$link': typeof WrapLinkRoute
   '/checkout': typeof CheckoutIndexRoute
   '/wrap': typeof WrapIndexRoute
@@ -554,6 +570,7 @@ export interface FileRoutesByTo {
   '/admin/notifications': typeof AuthenticatedAdminNotificationsRoute
   '/admin/payroll': typeof AuthenticatedAdminPayrollRoute
   '/admin/promos': typeof AuthenticatedAdminPromosRoute
+  '/admin/reservas': typeof AuthenticatedAdminReservasRoute
   '/admin/resources': typeof AuthenticatedAdminResourcesRoute
   '/admin/schedule': typeof AuthenticatedAdminScheduleRoute
   '/admin/schedule-health': typeof AuthenticatedAdminScheduleHealthRoute
@@ -612,6 +629,7 @@ export interface FileRoutesById {
   '/auth/callback': typeof AuthCallbackRoute
   '/checkout/$planId': typeof CheckoutPlanIdRoute
   '/checkout/return': typeof CheckoutReturnRoute
+  '/reserva/$codigo': typeof ReservaCodigoRoute
   '/wrap/$link': typeof WrapLinkRoute
   '/checkout/': typeof CheckoutIndexRoute
   '/wrap/': typeof WrapIndexRoute
@@ -624,6 +642,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/notifications': typeof AuthenticatedAdminNotificationsRoute
   '/_authenticated/admin/payroll': typeof AuthenticatedAdminPayrollRoute
   '/_authenticated/admin/promos': typeof AuthenticatedAdminPromosRoute
+  '/_authenticated/admin/reservas': typeof AuthenticatedAdminReservasRoute
   '/_authenticated/admin/resources': typeof AuthenticatedAdminResourcesRoute
   '/_authenticated/admin/schedule': typeof AuthenticatedAdminScheduleRoute
   '/_authenticated/admin/schedule-health': typeof AuthenticatedAdminScheduleHealthRoute
@@ -683,6 +702,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/checkout/$planId'
     | '/checkout/return'
+    | '/reserva/$codigo'
     | '/wrap/$link'
     | '/checkout/'
     | '/wrap/'
@@ -695,6 +715,7 @@ export interface FileRouteTypes {
     | '/admin/notifications'
     | '/admin/payroll'
     | '/admin/promos'
+    | '/admin/reservas'
     | '/admin/resources'
     | '/admin/schedule'
     | '/admin/schedule-health'
@@ -749,6 +770,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/checkout/$planId'
     | '/checkout/return'
+    | '/reserva/$codigo'
     | '/wrap/$link'
     | '/checkout'
     | '/wrap'
@@ -761,6 +783,7 @@ export interface FileRouteTypes {
     | '/admin/notifications'
     | '/admin/payroll'
     | '/admin/promos'
+    | '/admin/reservas'
     | '/admin/resources'
     | '/admin/schedule'
     | '/admin/schedule-health'
@@ -818,6 +841,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/checkout/$planId'
     | '/checkout/return'
+    | '/reserva/$codigo'
     | '/wrap/$link'
     | '/checkout/'
     | '/wrap/'
@@ -830,6 +854,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/notifications'
     | '/_authenticated/admin/payroll'
     | '/_authenticated/admin/promos'
+    | '/_authenticated/admin/reservas'
     | '/_authenticated/admin/resources'
     | '/_authenticated/admin/schedule'
     | '/_authenticated/admin/schedule-health'
@@ -885,6 +910,7 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   CheckoutPlanIdRoute: typeof CheckoutPlanIdRoute
   CheckoutReturnRoute: typeof CheckoutReturnRoute
+  ReservaCodigoRoute: typeof ReservaCodigoRoute
   WrapLinkRoute: typeof WrapLinkRoute
   CheckoutIndexRoute: typeof CheckoutIndexRoute
   WrapIndexRoute: typeof WrapIndexRoute
@@ -961,6 +987,13 @@ declare module '@tanstack/react-router' {
       path: '/wrap/$link'
       fullPath: '/wrap/$link'
       preLoaderRoute: typeof WrapLinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reserva/$codigo': {
+      id: '/reserva/$codigo'
+      path: '/reserva/$codigo'
+      fullPath: '/reserva/$codigo'
+      preLoaderRoute: typeof ReservaCodigoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/checkout/return': {
@@ -1164,6 +1197,13 @@ declare module '@tanstack/react-router' {
       path: '/resources'
       fullPath: '/admin/resources'
       preLoaderRoute: typeof AuthenticatedAdminResourcesRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/reservas': {
+      id: '/_authenticated/admin/reservas'
+      path: '/reservas'
+      fullPath: '/admin/reservas'
+      preLoaderRoute: typeof AuthenticatedAdminReservasRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/promos': {
@@ -1398,6 +1438,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminNotificationsRoute: typeof AuthenticatedAdminNotificationsRoute
   AuthenticatedAdminPayrollRoute: typeof AuthenticatedAdminPayrollRoute
   AuthenticatedAdminPromosRoute: typeof AuthenticatedAdminPromosRoute
+  AuthenticatedAdminReservasRoute: typeof AuthenticatedAdminReservasRoute
   AuthenticatedAdminResourcesRoute: typeof AuthenticatedAdminResourcesRoute
   AuthenticatedAdminScheduleRoute: typeof AuthenticatedAdminScheduleRoute
   AuthenticatedAdminScheduleHealthRoute: typeof AuthenticatedAdminScheduleHealthRoute
@@ -1420,6 +1461,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminNotificationsRoute: AuthenticatedAdminNotificationsRoute,
   AuthenticatedAdminPayrollRoute: AuthenticatedAdminPayrollRoute,
   AuthenticatedAdminPromosRoute: AuthenticatedAdminPromosRoute,
+  AuthenticatedAdminReservasRoute: AuthenticatedAdminReservasRoute,
   AuthenticatedAdminResourcesRoute: AuthenticatedAdminResourcesRoute,
   AuthenticatedAdminScheduleRoute: AuthenticatedAdminScheduleRoute,
   AuthenticatedAdminScheduleHealthRoute: AuthenticatedAdminScheduleHealthRoute,
@@ -1559,6 +1601,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   CheckoutPlanIdRoute: CheckoutPlanIdRoute,
   CheckoutReturnRoute: CheckoutReturnRoute,
+  ReservaCodigoRoute: ReservaCodigoRoute,
   WrapLinkRoute: WrapLinkRoute,
   CheckoutIndexRoute: CheckoutIndexRoute,
   WrapIndexRoute: WrapIndexRoute,

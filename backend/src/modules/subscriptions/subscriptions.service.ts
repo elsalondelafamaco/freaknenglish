@@ -15,13 +15,33 @@ export class SubscriptionsService {
    * con `startedAt`/`currentPeriodEnd` en null; el reloj arranca en
    * `startPeriodOnTeacherAssigned`, al asignarle profe.
    */
-  async activateForUser(userId: string, planId: string) {
+  async activateForUser(userId: string, planId: string, opts?: { inicio?: Date | null }) {
     const now = new Date()
     const [existing, user] = await Promise.all([
       this.prisma.subscription.findUnique({ where: { userId } }),
       this.prisma.user.findUnique({ where: { id: userId }, select: { assignedTeacherId: true } }),
     ])
     const tieneProfe = !!user?.assignedTeacherId
+
+    // Reserva de cupo pagada ANTES de la fecha de inicio acordada: el plan
+    // arranca ese día y el mes se cuenta desde ahí, igual que en "Reactivar
+    // alumno" (la fecha de inicio futura se conserva). Solo si no tiene ya un mes
+    // corriendo: quien renueva por adelantado sigue concatenando abajo.
+    const yaCorriendo = existing?.status === 'active' && !!existing.currentPeriodEnd && existing.currentPeriodEnd > now
+    const inicioFuturo = opts?.inicio && opts.inicio > now ? opts.inicio : null
+    if (inicioFuturo && !yaCorriendo && !(existing?.startedAt && existing.startedAt > now)) {
+      const MES = 30 * 24 * 60 * 60 * 1000
+      const data = {
+        status: SubscriptionStatus.active,
+        planId,
+        startedAt: inicioFuturo,
+        currentPeriodEnd: new Date(inicioFuturo.getTime() + MES),
+        canceledAt: null,
+        cancelAt: null,
+        pendienteDePago: false,
+      }
+      return this.prisma.subscription.upsert({ where: { userId }, update: data, create: { userId, ...data } })
+    }
 
     if (!tieneProfe) {
       const data = {

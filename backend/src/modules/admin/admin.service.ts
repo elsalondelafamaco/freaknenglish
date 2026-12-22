@@ -100,7 +100,7 @@ export class AdminService {
     return this.prisma.user.findMany({
       where: {
         ...(incluirEliminados ? {} : { deletedAt: null }),
-        ...(q ? { OR: [{ email: { contains: q } }, { fullName: { contains: q } }] } : {}),
+        ...(q ? { OR: [{ email: { contains: q, mode: 'insensitive' } }, { fullName: { contains: q, mode: 'insensitive' } }] } : {}),
       },
       orderBy: { createdAt: 'desc' },
       include: { subscription: { include: { plan: true } } },

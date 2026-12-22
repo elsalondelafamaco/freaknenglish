@@ -27,6 +27,14 @@ const DEFAULT_CONFIG: ScheduleConfig = {
 
 export const PENDING_HOLD_MINUTES = 20
 const HOLD_BUSINESS_DAYS = 10
+/**
+ * Estados de una franja que cuentan como OCUPADA. `reserved` es la de una
+ * reserva de cupo del admin: no tiene alumno todavía, pero no se le puede dar a
+ * nadie más hasta que se pague, se cancele o venza.
+ */
+export const ESTADOS_OCUPADOS = ['pending', 'active', 'held', 'reserved']
+/** Una reserva con un pago empezado hace menos de esto no se vence por debajo del pagador. */
+const GRACIA_PAGO_RESERVA_MIN = 30
 
 /**
  * Marca en `Class.cancelReason` las clases que canceló el sistema al vencer el
@@ -286,10 +294,13 @@ export class SlotsService {
   async celdasOcupadasPorProfe(opts?: {
     teacherIds?: string[]
     excludeStudentId?: string
+    /** Las franjas de ESTA reserva de cupo cuentan como libres (para quien la paga). */
+    excludeReservaId?: string
   }): Promise<Map<string, Map<string, CeldaOcupada>>> {
     const excludeStudentId = opts?.excludeStudentId
     // Higiene: las reservas vencidas no deben ocupar franjas ni causar conflictos.
     await this.cleanupExpiredPending()
+    await this.expirarReservasVencidas()
     // Los intents PENDING del propio estudiante tampoco lo bloquean (renovación/reintento).
     let ownIntentIds: string[] = []
     if (excludeStudentId) {
@@ -309,8 +320,9 @@ export class SlotsService {
         // soltarlas es BORRARLAS — lo hace `softDeleteUser` al eliminar, y el
         // barrido de "Salud del horario" con las que ya quedaron sueltas.
         where: {
-        status: { in: ['pending', 'active', 'held'] },
+        status: { in: ESTADOS_OCUPADOS },
         ...(opts?.teacherIds ? { teacherId: { in: opts.teacherIds } } : {}),
+        ...(opts?.excludeReservaId ? { OR: [{ reservaId: null }, { reservaId: { not: opts.excludeReservaId } }] } : {}),
         ...(excludeStudentId
             ? {
                 NOT: {
@@ -329,6 +341,7 @@ export class SlotsService {
         // Un estudiante con clase larga (ej. 75 min) ocupa también la(s)
         // hora(s) siguiente(s) aunque el slot solo viva en la hora de inicio.
         student: { select: { id: true, fullName: true, classDurationMin: true } },
+        reserva: { select: { nombre: true } },
       },
     })
     const occ = new Map<string, Map<string, CeldaOcupada>>()
@@ -339,8 +352,9 @@ export class SlotsService {
       for (let i = 0; i < span; i++) {
         occ.get(o.teacherId)!.set(`${o.weekday}:${o.hour + i}`, {
           studentId: o.student?.id ?? null,
-          // Sin alumno es una reserva de pago en curso: sigue ocupando.
-          quien: o.student?.fullName ?? 'una reserva de pago en curso',
+          // Sin alumno es una reserva de cupo del admin o un pago en curso:
+          // las dos siguen ocupando.
+          quien: o.student?.fullName ?? (o.reserva ? `la reserva de cupo de ${o.reserva.nombre}` : 'una reserva de pago en curso'),
           horaInicio: o.hour,
           durationMin,
           esInicio: i === 0,
@@ -398,7 +412,7 @@ export class SlotsService {
     const free = await this.freeSlotsByTeacher(excludeStudentId)
     const loads = await this.prisma.scheduleSlot.groupBy({
       by: ['teacherId'],
-      where: { status: { in: ['active', 'held'] } },
+      where: { status: { in: ['active', 'held', 'reserved'] } },
       _count: { _all: true },
     })
     const load = new Map(loads.map((l) => [l.teacherId, l._count._all]))
@@ -673,6 +687,37 @@ export class SlotsService {
       where: { status: 'pending', holdExpiresAt: { lt: new Date() } },
     })
     if (r.count > 0) this.log.log(`Released ${r.count} expired pending slot(s)`)
+  }
+
+  // ── Reservas de cupo (admin) ─────────────────────────────────────────
+  /**
+   * Vence las reservas de cupo cuyo "guardar hasta" ya pasó y suelta sus franjas.
+   *
+   * Corre en el tick de 5 min Y antes de calcular la ocupación (como
+   * `cleanupExpiredPending`): el cupo no puede seguir bloqueado por una reserva
+   * que ya venció solo porque el job aún no pasó. Una reserva con un pago
+   * empezado hace poco se deja terminar: soltarle las franjas al pagador a mitad
+   * del cobro era darle su hora a otro.
+   */
+  async expirarReservasVencidas(): Promise<number> {
+    const ahora = new Date()
+    const reciente = new Date(ahora.getTime() - GRACIA_PAGO_RESERVA_MIN * 60 * 1000)
+    const vencidas = await this.prisma.reservaCupo.findMany({
+      where: {
+        status: 'activa',
+        holdUntil: { lt: ahora },
+        intents: { none: { status: 'PENDING', updatedAt: { gt: reciente } } },
+      },
+      select: { id: true },
+    })
+    if (vencidas.length === 0) return 0
+    const ids = vencidas.map((v) => v.id)
+    await this.prisma.$transaction([
+      this.prisma.scheduleSlot.deleteMany({ where: { reservaId: { in: ids }, status: 'reserved' } }),
+      this.prisma.reservaCupo.updateMany({ where: { id: { in: ids }, status: 'activa' }, data: { status: 'vencida' } }),
+    ])
+    this.log.log(`Vencidas ${ids.length} reserva(s) de cupo; franjas liberadas`)
+    return ids.length
   }
 
   // ── Holds de vencimiento (10 días hábiles) ───────────────────────────

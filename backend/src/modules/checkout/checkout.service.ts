@@ -10,6 +10,7 @@ import { configuracionDirecta } from '../wompi/wompi-api'
 import { PromotionsService } from '../promotions/promotions.service'
 import { Atribucion, precioListaCop } from '../promotions/promo-precio'
 import { esRenovacionDe } from './precio-renovacion'
+import { ReservasService } from '../reservas/reservas.service'
 
 @Injectable()
 export class CheckoutService {
@@ -18,6 +19,7 @@ export class CheckoutService {
     private exchange: ExchangeService,
     private slots: SlotsService,
     private promos: PromotionsService,
+    private reservas: ReservasService,
   ) {}
 
   /**
@@ -41,8 +43,13 @@ export class CheckoutService {
     clientIp?: string
     clientUserAgent?: string
     atribucion?: Atribucion
+    /** Código del link de una reserva de cupo: fija plan, horario y promoción. */
+    reservaCodigo?: string
   }) {
-    const plan = await this.prisma.plan.findUnique({ where: { id: input.planId } })
+    // Una reserva de cupo manda: el plan y el horario salen de ELLA, nunca del
+    // navegador, y sus franjas ya están retenidas (no se reserva nada nuevo).
+    const reserva = input.reservaCodigo ? await this.reservas.paraPagar(input.reservaCodigo) : null
+    const plan = await this.prisma.plan.findUnique({ where: { id: reserva ? reserva.planId : input.planId } })
     // Un plan inactivo no existe para el checkout público: el listado ya lo
     // filtra, pero un POST directo con el planId saltaba ese filtro.
     if (!plan || !plan.isActive) throw new NotFoundException('Plan not found')
@@ -89,13 +96,14 @@ export class CheckoutService {
     // otro profe al instante; la gente lo hacía sin saberlo y después no había
     // vuelta. El cambio de plan se pide por WhatsApp y lo hace el admin.
     const planActual = buyer?.subscription?.planId
-    if (buyer?.assignedTeacherId && propias.length > 0 && planActual && planActual !== plan.id) {
+    if (!reserva && buyer?.assignedTeacherId && propias.length > 0 && planActual && planActual !== plan.id) {
       throw new BadRequestException(
         'Desde aquí solo puedes renovar tu plan actual. Si quieres cambiar de plan, escríbenos por WhatsApp y te ayudamos sin que pierdas tu profe ni tu horario.',
       )
     }
 
-    const esRenovacion = esRenovacionDe(buyer, propias.length, plan.daysPerWeek)
+    // Pagar una reserva nunca es una renovación: el horario es el de la reserva.
+    const esRenovacion = !reserva && esRenovacionDe(buyer, propias.length, plan.daysPerWeek)
 
     // Promoción: se decide en el servidor con el estado real (renovación o no) y
     // la atribución que mandó el navegador; del cliente nunca se acepta un monto.
@@ -103,12 +111,23 @@ export class CheckoutService {
     // (firma de Wompi, cobro directo, verificación del pago, Meta) lee
     // `amountInCents`, así que cobra exactamente lo que se mostró.
     const atribucion = limpiarAtribucion(input.atribucion)
-    const elegida = await this.promos.elegirParaCobro(
-      { id: plan.id, priceCop: plan.priceCop, priceUsd: plan.priceUsd },
-      trmCop,
-      esRenovacion,
-      atribucion,
-    )
+    //
+    // Una reserva se cobra con SU precio (el mismo que mostró su página): la
+    // promoción que fijó el admin, no la que traiga el enlace del navegador.
+    const planPrecio = { id: plan.id, priceCop: plan.priceCop, priceUsd: plan.priceUsd }
+    let elegida: Awaited<ReturnType<PromotionsService['elegirParaCobro']>>
+    if (reserva) {
+      const p = await this.reservas.precioDe(reserva, planPrecio)
+      const promo = p.promotionId ? await this.prisma.promotion.findUnique({ where: { id: p.promotionId } }) : null
+      elegida = promo
+        ? {
+            promo,
+            precio: { listaCop: p.listaCop, finalCop: p.finalCop, descuentoCop: p.descuentoCop, listaUsd: null, finalUsd: null },
+          }
+        : null
+    } else {
+      elegida = await this.promos.elegirParaCobro(planPrecio, trmCop, esRenovacion, atribucion)
+    }
     const amountCop = elegida ? elegida.precio.finalCop : listaCop
     const amountInCents = amountCop * 100
 
@@ -116,14 +135,16 @@ export class CheckoutService {
     // Un estudiante interno con clase larga (classDurationMin) que renueva por
     // aquí valida con SU duración: sus reglas de separación siguen aplicando.
     let assignmentMode: 'auto' | 'manual' | null = null
-    const slots = esRenovacion
-      ? propias.map((s) => ({ weekday: s.weekday, hour: s.hour }))
-      : (input.slots ?? [])
+    const slots = reserva
+      ? reserva.bloques
+      : esRenovacion
+        ? propias.map((s) => ({ weekday: s.weekday, hour: s.hour }))
+        : (input.slots ?? [])
     // Una renovación NO se valida contra las reglas de hoy: su horario puede ser
     // anterior a que se estrechara la ventana del admin o cambiara `maxPerDay`,
     // y no tiene sentido rechazarle el pago por una regla que no se le está
     // pidiendo cumplir —y menos con un error que no le dice qué hacer.
-    if (slots.length > 0 && !esRenovacion) {
+    if (slots.length > 0 && !esRenovacion && !reserva) {
       let durationMin = 50
       if (input.userId) {
         const u = await this.prisma.user.findUnique({
@@ -152,7 +173,8 @@ export class CheckoutService {
         listAmountInCents: elegida ? listaCop * 100 : undefined,
         discountInCents: elegida ? elegida.precio.descuentoCop * 100 : undefined,
         atribucion: atribucion ? (atribucion as Record<string, string>) : undefined,
-        ...(esRenovacion ? { assignmentMode: 'auto' } : {}),
+        ...(esRenovacion || reserva ? { assignmentMode: 'auto' } : {}),
+        ...(reserva ? { reservaId: reserva.id } : {}),
         // La zona con la que vio las horas al elegir. Se valida aquí porque
         // llega de un formulario público: un valor corrupto no puede quedar
         // guardado en la cuenta.
@@ -177,7 +199,7 @@ export class CheckoutService {
     // CARGA, y el suyo no suele ser el primero — para un candidato anterior sus
     // horas están libres, así que crearía reservas de 20 minutos a nombre de
     // otro profe y bloquearía esas franjas para compradores reales.
-    if (slots.length > 0 && !esRenovacion) {
+    if (slots.length > 0 && !esRenovacion && !reserva) {
       // Un intento nuevo del mismo comprador reemplaza sus reservas anteriores
       // (los pendings abandonados no deben bloquear su propia recompra).
       await this.slots.releasePreviousPendings(input.customerEmail, input.userId ?? buyer?.id)

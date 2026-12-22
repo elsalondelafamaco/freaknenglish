@@ -6,9 +6,10 @@ import { WompiModule } from '../wompi/wompi.module'
 import { ExchangeModule } from '../exchange/exchange.module'
 import { SchedulingModule } from '../scheduling/scheduling.module'
 import { PromotionsModule } from '../promotions/promotions.module'
+import { ReservasModule } from '../reservas/reservas.module'
 
 @Module({
-  imports: [WompiModule, ExchangeModule, SchedulingModule, PromotionsModule],
+  imports: [WompiModule, ExchangeModule, SchedulingModule, PromotionsModule, ReservasModule],
   controllers: [CheckoutController],
   providers: [CheckoutService, PagoDirectoService],
 })

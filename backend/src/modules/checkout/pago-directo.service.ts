@@ -322,7 +322,8 @@ export class PagoDirectoService {
       data: { holdExpiresAt: hasta },
     })
     const horario = (Array.isArray(intent.scheduleJson) ? intent.scheduleJson : []) as unknown as SlotRef[]
-    if (r.count > 0 || intent.esRenovacion || horario.length === 0) return
+    // Una reserva de cupo ya tiene sus franjas retenidas: no se pide otra.
+    if (r.count > 0 || intent.esRenovacion || intent.reservaId || horario.length === 0) return
     try {
       const res = await this.slots.reserveForIntent(intent.id, horario, intent.userId ?? undefined)
       await this.prisma.paymentIntent.update({ where: { id: intent.id }, data: { assignmentMode: res.mode } })

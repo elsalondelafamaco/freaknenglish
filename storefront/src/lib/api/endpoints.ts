@@ -309,6 +309,60 @@ export type Wrap = {
   updatedAt: string;
 };
 
+// ─── Reservas de cupo ──────────────────────────────────────────────────
+
+export type EstadoReserva = "activa" | "pagada" | "vencida" | "cancelada";
+export type ReservaCupo = {
+  id: string;
+  /** Lo único que abre el link de pago (`/reserva/<codigo>`). */
+  codigo: string;
+  nombre: string;
+  telefono: string | null;
+  status: EstadoReserva;
+  plan: { id: string; name: string; daysPerWeek: number };
+  teacher: { id: string; fullName: string };
+  user: { id: string; fullName: string; email: string } | null;
+  promotion: { id: string; name: string; discountType: string; discountValue: number } | null;
+  bloques: SlotRef[];
+  /** AAAA-MM-DD (día Colombia). */
+  startsOn: string;
+  holdUntil: string;
+  nota: string | null;
+  paidAt: string | null;
+  createdAt: string;
+};
+export type ReservaInput = {
+  nombre: string;
+  telefono?: string;
+  userId?: string;
+  planId: string;
+  teacherId: string;
+  blocks: SlotRef[];
+  startsOn: string;
+  holdUntil?: string;
+  promotionId?: string;
+  nota?: string;
+};
+/** Lo que ve quien abre el link: sin teléfono ni cuenta. Solo la vigente trae el resto. */
+export type ReservaPublica =
+  | { estado: "pagada" | "vencida" | "cancelada"; nombre: string }
+  | {
+      estado: "activa";
+      nombre: string;
+      plan: { id: string; name: string; daysPerWeek: number };
+      profesor: string;
+      bloques: SlotRef[];
+      startsOn: string;
+      holdUntil: string;
+      precio: { listaCop: number; finalCop: number; descuentoCop: number; etiqueta: string | null; promotionId: string | null };
+    };
+
+export type ReservaActiva = Extract<ReservaPublica, { estado: "activa" }>;
+
+export const reservasPublicApi = {
+  porCodigo: (codigo: string) => apiGet<ReservaPublica>(`/public/reservas/${encodeURIComponent(codigo)}`),
+};
+
 // ─── Freakn Lab ────────────────────────────────────────────────────────
 // Práctica libre: ninguna de estas llamadas guarda puntajes ni progreso.
 export type LabNivel = "beginner" | "intermediate";
@@ -402,7 +456,7 @@ export type EstadoDePago = {
 };
 
 export const checkoutApi = {
-  createIntent: (body: { planId: string; customerEmail: string; customerName: string; customerPhone: string; customerDocument: string; userId?: string; slots?: SlotRef[]; password?: string; timezone?: string; fbp?: string; fbc?: string; eventSourceUrl?: string; atribucion?: Partial<Record<"promo" | "utm_source" | "utm_medium" | "utm_campaign" | "utm_content", string>> }) =>
+  createIntent: (body: { planId: string; /** Link de una reserva de cupo: el servidor fija plan, horario y precio. */ reservaCodigo?: string; customerEmail: string; customerName: string; customerPhone: string; customerDocument: string; userId?: string; slots?: SlotRef[]; password?: string; timezone?: string; fbp?: string; fbc?: string; eventSourceUrl?: string; atribucion?: Partial<Record<"promo" | "utm_source" | "utm_medium" | "utm_campaign" | "utm_content", string>> }) =>
     apiPost<{
       intentId: string;
       reference: string;
@@ -851,6 +905,16 @@ export const adminApi = {
     apiPost<{ wrap: Wrap; reemplazado: boolean }>("/admin/wraps", body),
   actualizarWrap: (id: string, body: { nombre?: string; grupo?: GrupoWrap }) => apiPatch<Wrap>(`/admin/wraps/${id}`, body),
   borrarWrap: (id: string) => apiDelete<{ ok: boolean }>(`/admin/wraps/${id}`),
+  reservas: (estado?: "vigentes" | "todas" | EstadoReserva) =>
+    apiGet<ReservaCupo[]>("/admin/reservas", estado ? { estado } : undefined),
+  crearReserva: (body: ReservaInput) => apiPost<{ reserva: ReservaCupo; avisos: string[] }>("/admin/reservas", body),
+  extenderReserva: (id: string, holdUntil: string) => apiPatch<ReservaCupo>(`/admin/reservas/${id}/extender`, { holdUntil }),
+  cancelarReserva: (id: string) => apiPost<ReservaCupo>(`/admin/reservas/${id}/cancelar`),
+  reservaPagada: (id: string, studentId: string) =>
+    apiPost<{ ok: boolean; suscripcionActiva: boolean; clasesCreadas: number; reserva: ReservaCupo }>(
+      `/admin/reservas/${id}/pagada`,
+      { studentId },
+    ),
   labJuegos: () => apiGet<LabJuegoAdmin[]>("/admin/lab/games"),
   labJuego: (id: string) => apiGet<LabJuegoAdminConHtml>(`/admin/lab/games/${id}`),
   crearLabJuego: (body: LabJuegoInput) => apiPost<LabJuegoAdmin>("/admin/lab/games", body),

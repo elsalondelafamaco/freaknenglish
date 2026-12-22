@@ -65,6 +65,10 @@ export class AutomationsProcessor extends WorkerHost {
 
     // Libera reservas de pago (pending) vencidas.
     await this.slots.cleanupExpiredPending()
+    // Reservas de cupo del admin cuyo "guardar hasta" ya pasó: sueltan sus franjas.
+    await this.slots.expirarReservasVencidas().catch((e) =>
+      this.log.error(`[reservas] ${(e as Error).message}`),
+    )
     // Pagos que quedaron pendientes sin que nadie volviera a mirarlos (aprobó
     // en Nequi y cerró Instagram, volvió del banco a otra pestaña): se le
     // pregunta a Wompi en vez de depender solo del webhook.

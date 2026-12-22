@@ -21,6 +21,8 @@ class AtribucionDto {
 
 class CreateIntentDto {
   @IsString() planId!: string
+  /** Código del link de pago de una reserva de cupo (`/reserva/<codigo>`). */
+  @IsString() @IsOptional() @MaxLength(20) reservaCodigo?: string
   @IsEmail() customerEmail!: string
   @IsString() @MinLength(2) customerName!: string
   @IsString() @MinLength(6) customerPhone!: string

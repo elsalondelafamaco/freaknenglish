@@ -127,6 +127,8 @@ model User {
   availability     TeacherAvailability[]
   teacherSlots  ScheduleSlot[] @relation("TeacherSlots")
   studentSlots  ScheduleSlot[] @relation("StudentSlots")
+  reservasComoPersona ReservaCupo[] @relation("ReservaPersona")
+  reservasComoProfe   ReservaCupo[] @relation("ReservaProfe")
   absences         TeacherAbsence[]
   boards           BoardMember[]
   materialRecibido StudentResource[] @relation("StudentResourceStudent")
@@ -183,6 +185,7 @@ model Plan {
 
   subscriptions  Subscription[]
   paymentIntents PaymentIntent[]
+  reservasCupo   ReservaCupo[]
 
   @@map("plans")
 }
@@ -298,17 +301,23 @@ model PaymentIntent {
   cardBrand            String?  @map("card_brand")
   cardLast4            String?  @map("card_last4")
   esCobroAutomatico    Boolean  @default(false) @map("es_cobro_automatico")
+  /// Reserva de cupo que se paga con este intento: sus franjas ya están
+  /// retenidas, así que no se reserva nada nuevo y al aprobarse pasan a ser del
+  /// alumno que pagó.
+  reservaId            String?  @map("reserva_id")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
   user   User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
   plan   Plan            @relation(fields: [planId], references: [id])
   promotion Promotion?   @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+  reserva   ReservaCupo? @relation(fields: [reservaId], references: [id], onDelete: SetNull)
   events PaymentEvent[]
 
   @@index([userId])
   @@index([status])
   @@index([promotionId])
+  @@index([reservaId])
   @@map("payment_intents")
 }
 
@@ -358,6 +367,7 @@ model Promotion {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   paymentIntents PaymentIntent[]
+  reservasCupo   ReservaCupo[]
 
   @@map("promotions")
 }
@@ -433,7 +443,9 @@ model ClassNote {
 
 // Compromiso recurrente semanal profesor<->estudiante. Fuente de verdad de
 // ocupación para el matching de compra. pending = reserva de pago (20 min),
-// active = vigente, held = retenido 10 días hábiles tras vencer la suscripción.
+// active = vigente, held = retenido 10 días hábiles tras vencer la suscripción,
+// reserved = retenida por una reserva de cupo del admin (sin alumno todavía;
+// vence con `ReservaCupo.holdUntil`, no la borra ningún barrido de alumnos).
 model ScheduleSlot {
   id            String    @id @default(uuid())
   teacherId     String    @map("teacher_id")
@@ -441,17 +453,21 @@ model ScheduleSlot {
   intentId      String?   @map("intent_id") // reserva pre-pago (PaymentIntent)
   weekday       Int
   hour          Int
-  status        String    @default("active") // pending | active | held
+  status        String    @default("active") // pending | active | held | reserved
   holdExpiresAt DateTime? @map("hold_expires_at")
+  /// Reserva de cupo dueña de la franja (solo con status = reserved).
+  reservaId     String?   @map("reserva_id")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   teacher User  @relation("TeacherSlots", fields: [teacherId], references: [id], onDelete: Cascade)
   student User? @relation("StudentSlots", fields: [studentId], references: [id], onDelete: Cascade)
+  reserva ReservaCupo? @relation(fields: [reservaId], references: [id], onDelete: Cascade)
 
   @@unique([teacherId, weekday, hour])
   @@index([studentId])
   @@index([intentId])
+  @@index([reservaId])
   @@index([status, holdExpiresAt])
   @@map("schedule_slots")
 }
@@ -1023,4 +1039,48 @@ model Wrap {
 
   @@unique([grupo, archivo])
   @@map("wraps")
+}
+
+/// Reserva de cupo: el admin aparta un profesor y un horario semanal para alguien
+/// que todavía no paga (típico: exalumnos de una campaña que vuelven en enero).
+/// Sus franjas viven en `ScheduleSlot` con status `reserved`, así que cuentan
+/// como ocupadas en todo el sistema hasta que se pague, se cancele o venza.
+model ReservaCupo {
+  id          String   @id @default(uuid())
+  /// Lo único que abre el link de pago (`/reserva/<codigo>`). Sin pistas: no se adivina.
+  codigo      String   @unique
+  nombre      String
+  telefono    String?
+  /// Cuenta existente (opcional) o la que quede al pagar.
+  userId      String?  @map("user_id")
+  planId      String   @map("plan_id")
+  teacherId   String   @map("teacher_id")
+  /// Foto del horario semanal [{weekday,hour}]. Las franjas reales viven en
+  /// `ScheduleSlot` mientras la reserva está activa; esto permite seguir
+  /// mostrando días y hora cuando ya venció, se canceló o se pagó.
+  bloques     Json     @default("[]")
+  /// Primer día en que puede tener clase (medianoche de Bogotá).
+  startsOn    DateTime @map("starts_on")
+  /// Hasta cuándo se guarda el cupo: el FINAL de ese día en Bogotá.
+  holdUntil   DateTime @map("hold_until")
+  promotionId String?  @map("promotion_id")
+  /// activa | pagada | vencida | cancelada
+  status      String   @default("activa")
+  nota        String?
+  createdById String?  @map("created_by_id")
+  paidIntentId String? @map("paid_intent_id")
+  paidAt      DateTime? @map("paid_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user      User?       @relation("ReservaPersona", fields: [userId], references: [id], onDelete: SetNull)
+  teacher   User        @relation("ReservaProfe", fields: [teacherId], references: [id], onDelete: Cascade)
+  plan      Plan        @relation(fields: [planId], references: [id])
+  promotion Promotion?  @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+  slots     ScheduleSlot[]
+  intents   PaymentIntent[]
+
+  @@index([status, holdUntil])
+  @@index([userId])
+  @@map("reservas_cupo")
 }

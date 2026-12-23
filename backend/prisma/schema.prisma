@@ -1064,6 +1064,8 @@ model ReservaCupo {
   /// Hasta cuándo se guarda el cupo: el FINAL de ese día en Bogotá.
   holdUntil   DateTime @map("hold_until")
   promotionId String?  @map("promotion_id")
+  /// Lo que ya abonó (COP) por transferencia u otro medio: el link cobra el precio menos esto.
+  abonoCop    Int      @default(0) @map("abono_cop")
   /// activa | pagada | vencida | cancelada
   status      String   @default("activa")
   nota        String?

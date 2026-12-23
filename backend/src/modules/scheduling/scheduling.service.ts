@@ -1364,10 +1364,19 @@ export class SchedulingService {
 
   /**
    * "Ya pagó por otro lado": las franjas de una reserva pasan a ser el horario de
-   * una cuenta de estudiante existente, con el profesor de la reserva. El plan lo
-   * activa el admin como siempre (Suscripción / Reactivar): aquí solo se fija el
-   * horario, y si el plan ya está activo se generan las clases desde el inicio
-   * acordado.
+   * una cuenta de estudiante, con el profesor de la reserva, y en el MISMO paso
+   * queda activo su plan: el del cupo, desde la fecha de inicio (o desde hoy si
+   * ya pasó) y por un mes calendario, igual que "Reactivar alumno".
+   *
+   * El traspaso de franjas es atómico (un solo `updateMany` sobre las mismas
+   * filas): nunca se borran y se vuelven a tomar, otro comprador podría
+   * llevárselas en medio. Las clases se generan desde la fecha de inicio y
+   * ninguna antes: la suscripción queda con `startedAt` = inicio, y tanto
+   * `recalcularClasesFuturas` como el tick diario (`ensureUpcomingClasses`)
+   * respetan ese `startedAt`.
+   *
+   * Excepción: si la cuenta ya tiene un plan ACTIVO que vence después del
+   * inicio, su suscripción no se toca (`planConservado`): solo se le da el horario.
    */
   async asignarReservaAEstudiante(reservaId: string, studentId: string) {
     const [reserva, student] = await Promise.all([
@@ -1391,6 +1400,28 @@ export class SchedulingService {
     const teacherId = reserva.teacherId
     const profeAnterior = student.assignedTeacherId
 
+    // ¿Ya tiene un plan corriendo que cubre el inicio? Entonces no se toca.
+    const sub = student.subscription
+    const planConservado =
+      !!sub && sub.status === 'active' && !!sub.currentPeriodEnd && sub.currentPeriodEnd > reserva.startsOn
+    // Inicio efectivo: la fecha acordada, o hoy (medianoche Bogotá) si ya pasó.
+    const hoy = new Date(this.startOfTomorrowBogota().getTime() - 24 * 60 * 60 * 1000)
+    const inicio = reserva.startsOn > hoy ? reserva.startsOn : hoy
+    // Fin: un mes calendario después (31-ene → 28/29-feb), fin de día Bogotá.
+    const [y, m, d] = new Date(inicio.getTime() - BOGOTA_OFFSET_MS).toISOString().slice(0, 10).split('-').map(Number)
+    const diasMesSiguiente = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+    const finStr = new Date(Date.UTC(y, m, Math.min(d, diasMesSiguiente))).toISOString().slice(0, 10)
+    const fin = new Date(`${finStr}T23:59:59-05:00`)
+    const datosPlan = {
+      status: 'active' as const,
+      planId: reserva.planId,
+      startedAt: inicio,
+      currentPeriodEnd: fin,
+      canceledAt: null,
+      cancelAt: null,
+      pendienteDePago: false,
+    }
+
     await this.prisma.$transaction([
       this.prisma.scheduleSlot.deleteMany({ where: { studentId } }),
       this.prisma.scheduleSlot.updateMany({
@@ -1409,18 +1440,33 @@ export class SchedulingService {
           schedulePreferences: blocks as any,
         },
       }),
+      ...(planConservado
+        ? []
+        : [
+            this.prisma.subscription.upsert({
+              where: { userId: studentId },
+              update: datosPlan,
+              create: { userId: studentId, ...datosPlan },
+            }),
+          ]),
     ])
 
     const durationMin = student.classDurationMin ?? CLASS_DURATION_MIN
-    const suscripcionActiva = student.subscription?.status === 'active'
-    const recalculo = suscripcionActiva
-      ? await this.recalcularClasesFuturas(studentId, blocks, durationMin, reserva.startsOn)
-      : { eliminadas: 0, creadas: 0 }
+    // Con la suscripción ya activa (la nueva o la que conservó) se rehacen las
+    // clases futuras: nunca antes del inicio acordado ni de `startedAt`.
+    const recalculo = await this.recalcularClasesFuturas(studentId, blocks, durationMin, reserva.startsOn)
     if (teacherId !== profeAnterior) await this.mudarClasesYAula(studentId, teacherId, profeAnterior)
     await this.notifyTeacherAssigned(studentId, teacherId, `reserva:${reserva.id}`).catch((e) =>
       this.log.error(`Aviso de reserva ${reserva.id}: ${(e as Error).message}`),
     )
-    return { ok: true, suscripcionActiva, clasesCreadas: recalculo.creadas }
+    return {
+      ok: true,
+      planConservado,
+      suscripcionActiva: true,
+      clasesCreadas: recalculo.creadas,
+      inicio: planConservado ? null : inicio,
+      fin: planConservado ? null : fin,
+    }
   }
 
   // ── Compra: materialización del horario tras pago aprobado ─────────

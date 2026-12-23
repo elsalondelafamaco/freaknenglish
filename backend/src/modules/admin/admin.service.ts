@@ -784,6 +784,41 @@ export class AdminService {
   }
 
   /**
+   * Invitación: link para configurar contraseña (reusa el flujo de reset, TTL 7
+   * días) y el correo `account_invite`. Sin plan, un estudiante NO queda activo
+   * hasta pagar o hasta que el admin se lo active. La usan `createUser` y el
+   * "ya pagó por otro lado" de las reservas de cupo. Devuelve el link.
+   */
+  async enviarInvitacion(
+    user: { id: string; email: string; fullName: string },
+    role: 'student' | 'teacher' | 'admin',
+    extra?: { planName?: string; planEndsAt?: string },
+  ) {
+    const token = randomBytes(32).toString('hex')
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    await this.prisma.passwordReset.create({
+      data: { userId: user.id, tokenHash, expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
+    })
+    const link = `${env.PUBLIC_SITE_URL}/reset-password?token=${token}`
+    await this.notificationsSvc.enqueue({
+      userId: user.id,
+      toEmail: user.email,
+      template: 'account_invite',
+      subject: `Tu invitación a ${env.BRAND_NAME} 💛`,
+      dedupeKey: `invite:${user.id}:${token.slice(0, 12)}`,
+      vars: {
+        fullName: user.fullName,
+        link,
+        role,
+        ...(extra?.planName ? { planName: extra.planName } : {}),
+        ...(extra?.planEndsAt ? { planEndsAt: extra.planEndsAt } : {}),
+      },
+      type: 'system',
+    })
+    return link
+  }
+
+  /**
    * Crea un usuario sin contraseña: dispara email "set-password" vía Resend.
    * El estudiante no queda activo hasta completar pago Wompi.
    */
@@ -885,29 +920,7 @@ export class AdminService {
       }
     }
 
-    // Invitación: link para configurar contraseña (reusa el flujo de reset,
-    // TTL 7 días). Sin `plan`, un estudiante NO queda activo hasta pagar Wompi.
-    const token = randomBytes(32).toString('hex')
-    const tokenHash = createHash('sha256').update(token).digest('hex')
-    await this.prisma.passwordReset.create({
-      data: { userId: user.id, tokenHash, expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
-    })
-    const link = `${env.PUBLIC_SITE_URL}/reset-password?token=${token}`
-    await this.notificationsSvc.enqueue({
-      userId: user.id,
-      toEmail: user.email,
-      template: 'account_invite',
-      subject: `Tu invitación a ${env.BRAND_NAME} 💛`,
-      dedupeKey: `invite:${user.id}:${token.slice(0, 12)}`,
-      vars: {
-        fullName: user.fullName,
-        link,
-        role: input.role,
-        ...(planName ? { planName } : {}),
-        ...(planEndsAt ? { planEndsAt } : {}),
-      },
-      type: 'system',
-    })
+    const link = await this.enviarInvitacion(user, input.role, { planName, planEndsAt })
     // En dev devolvemos el link para poder probar sin SMTP.
     return { user, link, reactivado }
   }

@@ -3,7 +3,9 @@ import { Prisma } from '@prisma/client'
 import { randomInt } from 'node:crypto'
 import { PrismaService } from '../../prisma/prisma.service'
 import { hasRole } from '../../common/roles'
+import { normalizarEmail } from '../../common/email'
 import { ExchangeService } from '../exchange/exchange.service'
+import { AdminService } from '../admin/admin.service'
 import { PromotionsService } from '../promotions/promotions.service'
 import { aplicaAPlan, PlanPrecio, precioConPromo, precioListaCop } from '../promotions/promo-precio'
 import { SchedulingService } from '../scheduling/scheduling.service'
@@ -64,6 +66,17 @@ export interface PrecioReserva {
   /** Etiqueta de la promoción aplicada (para mostrarla junto al descuento). */
   etiqueta: string | null
   promotionId: string | null
+  /** Lo que ya abonó por otro medio (COP). */
+  abonoCop: number
+  /** Lo que falta por pagar: `finalCop - abonoCop`. Es lo que se cobra. */
+  restanteCop: number
+}
+
+export interface NuevaCuentaInput {
+  email: string
+  fullName: string
+  documento: string
+  telefono?: string | null
 }
 
 export interface CrearReservaInput {
@@ -78,6 +91,8 @@ export interface CrearReservaInput {
   /** AAAA-MM-DD; por defecto, el mismo día de inicio. */
   holdUntil?: string | null
   promotionId?: string | null
+  /** Lo que ya abonó (COP); 0 o vacío = nada. */
+  abonoCop?: number | null
   nota?: string | null
 }
 
@@ -89,6 +104,7 @@ export class ReservasService {
     private scheduling: SchedulingService,
     private promos: PromotionsService,
     private exchange: ExchangeService,
+    private admin: AdminService,
   ) {}
 
   // ── Admin ───────────────────────────────────────────────────────────
@@ -137,6 +153,11 @@ export class ReservasService {
       }
     }
 
+    const abonoCop = this.abonoValido(input.abonoCop)
+    if (abonoCop > 0) {
+      await this.validarAbono({ planId: plan.id, promotionId: input.promotionId || null }, plan, abonoCop)
+    }
+
     // Reglas del admin: lanza si alguna hora ya está ocupada; el resto, avisos.
     const avisos = await this.scheduling.validarHorarioParaReserva(teacher.id, blocks, plan.daysPerWeek)
 
@@ -155,6 +176,7 @@ export class ReservasService {
             startsOn: inicioDelDia(startsOnStr),
             holdUntil,
             promotionId: input.promotionId || null,
+            abonoCop,
             nota: input.nota?.trim() || null,
             createdById: adminId ?? null,
             slots: {
@@ -209,6 +231,7 @@ export class ReservasService {
       teacher: r.teacher,
       user: r.user,
       promotion: r.promotion,
+      abonoCop: r.abonoCop,
       bloques,
       startsOn: diaBogota(r.startsOn),
       holdUntil: diaBogota(r.holdUntil),
@@ -278,11 +301,104 @@ export class ReservasService {
     return this.fila(id)
   }
 
-  /** "Ya pagó por otro lado": las franjas pasan a una cuenta de estudiante existente. */
-  async marcarPagada(id: string, studentId: string) {
-    if (!studentId) throw new BadRequestException('Elige la cuenta del estudiante')
-    const r = await this.scheduling.asignarReservaAEstudiante(id, studentId)
-    return { ...r, reserva: await this.fila(id) }
+  /** Entero de pesos ≥ 0 (vacío = 0). */
+  private abonoValido(v: unknown): number {
+    if (v === undefined || v === null || v === '') return 0
+    const n = Number(v)
+    if (!Number.isInteger(n) || n < 0) throw new BadRequestException('El abono debe ser un monto en pesos, sin decimales')
+    return n
+  }
+
+  /**
+   * El abono tiene que dejar algo por pagar: si cubre todo el precio (con la
+   * promoción de la reserva) no hay nada que cobrar por el link.
+   */
+  private async validarAbono(
+    reserva: { planId: string; promotionId: string | null },
+    plan: PlanPrecio & { id: string },
+    abonoCop: number,
+  ) {
+    const p = await this.precioDe({ ...reserva, abonoCop: 0 }, plan)
+    if (abonoCop >= p.finalCop) {
+      throw new BadRequestException(
+        `El abono no puede cubrir todo el precio ($${p.finalCop.toLocaleString('es-CO')}). Si ya pagó completo, usa «Ya pagó por otro lado».`,
+      )
+    }
+  }
+
+  /** Fija (o cambia, o con 0 quita) lo abonado. Solo una reserva vigente. */
+  async registrarAbono(id: string, abonoCop: number) {
+    const abono = this.abonoValido(abonoCop)
+    const r = await this.prisma.reservaCupo.findUnique({ where: { id }, include: { plan: true } })
+    if (!r) throw new NotFoundException('Reserva no encontrada')
+    if (r.status !== 'activa') throw new BadRequestException('Solo se puede registrar un abono en una reserva vigente')
+    if (abono > 0) await this.validarAbono(r, r.plan, abono)
+    await this.prisma.reservaCupo.update({ where: { id }, data: { abonoCop: abono } })
+    return this.fila(id)
+  }
+
+  /**
+   * "Ya pagó por otro lado": las franjas pasan a una cuenta de estudiante —una
+   * existente (`studentId`) o una nueva que se crea aquí (`nuevaCuenta`)— y queda
+   * activo su plan desde el inicio acordado (ver `asignarReservaAEstudiante`).
+   * A la cuenta nueva se le manda la invitación para poner su contraseña.
+   */
+  async marcarPagada(id: string, destino: { studentId?: string; nuevaCuenta?: NuevaCuentaInput }) {
+    const { studentId, nuevaCuenta } = destino
+    if (!studentId && !nuevaCuenta) throw new BadRequestException('Elige la cuenta del estudiante o crea una nueva')
+    if (studentId && nuevaCuenta) throw new BadRequestException('Elige una cuenta existente o crea una nueva, no las dos')
+    if (studentId) {
+      const r = await this.scheduling.asignarReservaAEstudiante(id, studentId)
+      return { ...r, cuentaCreada: false, reserva: await this.fila(id) }
+    }
+
+    // Cuenta nueva: se valida todo antes de crear nada.
+    const email = normalizarEmail(nuevaCuenta!.email)
+    const fullName = nuevaCuenta!.fullName?.trim()
+    const documento = nuevaCuenta!.documento?.trim()
+    const telefono = nuevaCuenta!.telefono?.trim() || null
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Escribe un correo válido')
+    if (!fullName || fullName.length < 2) throw new BadRequestException('Escribe el nombre de la persona')
+    if (!documento) throw new BadRequestException('Escribe el documento de la persona')
+    const reserva = await this.prisma.reservaCupo.findUnique({
+      where: { id },
+      include: { slots: { where: { status: 'reserved' } } },
+    })
+    if (!reserva) throw new NotFoundException('Reserva no encontrada')
+    if (reserva.status !== 'activa' || reserva.slots.length === 0) {
+      throw new BadRequestException('Solo se puede marcar como pagada una reserva vigente')
+    }
+    const existente = await this.prisma.user.findUnique({ where: { email }, select: { id: true, deletedAt: true } })
+    if (existente) {
+      throw new BadRequestException(
+        existente.deletedAt
+          ? 'Ese correo pertenece a una cuenta eliminada. Usa otro correo o recupérala desde Usuarios.'
+          : 'Ese correo ya tiene cuenta. Búscala en «Ya tiene cuenta».',
+      )
+    }
+
+    let user: { id: string; email: string; fullName: string }
+    try {
+      user = await this.prisma.user.create({
+        data: { email, fullName, role: 'student', passwordHash: null, documentNumber: documento, phone: telefono },
+        select: { id: true, email: true, fullName: true },
+      })
+    } catch (e) {
+      if (choca(e, 'email')) throw new BadRequestException('Ese correo ya tiene cuenta. Búscala en «Ya tiene cuenta».')
+      throw e
+    }
+    let r: Awaited<ReturnType<SchedulingService['asignarReservaAEstudiante']>>
+    try {
+      r = await this.scheduling.asignarReservaAEstudiante(id, user.id)
+    } catch (e) {
+      // La cuenta es nueva y no tiene nada colgado: no queda huérfana.
+      await this.prisma.user.delete({ where: { id: user.id } }).catch(() => null)
+      throw e
+    }
+    // La invitación no puede deshacer el traspaso: si el correo falla, el admin
+    // la reenvía desde Usuarios.
+    await this.admin.enviarInvitacion(user, 'student').catch(() => null)
+    return { ...r, cuentaCreada: true, reserva: await this.fila(id) }
   }
 
   // ── Precio (el mismo para la página pública y para el cobro) ───────
@@ -293,15 +409,17 @@ export class ReservasService {
    * promociones generales (sin atribución) como en cualquier compra nueva.
    */
   async precioDe(
-    reserva: { planId: string; promotionId: string | null },
+    reserva: { planId: string; promotionId: string | null; abonoCop?: number },
     plan: PlanPrecio & { id: string },
   ): Promise<PrecioReserva> {
     const trmCop = plan.priceUsd && plan.priceUsd > 0 ? (await this.exchange.getCurrentTrm()).valueCop : 0
     const fijada = reserva.promotionId ? await this.promos.deReserva(reserva.promotionId, plan, trmCop) : null
     const elegida = fijada ?? (await this.promos.elegirParaCobro(plan, trmCop, false, null))
+    // Lo que falta: el precio final de HOY (con la TRM de hoy) menos el abono en COP.
+    const abonoCop = reserva.abonoCop ?? 0
     if (!elegida) {
       const listaCop = precioListaCop(plan, trmCop)
-      return { listaCop, finalCop: listaCop, descuentoCop: 0, etiqueta: null, promotionId: null }
+      return { listaCop, finalCop: listaCop, descuentoCop: 0, etiqueta: null, promotionId: null, abonoCop, restanteCop: listaCop - abonoCop }
     }
     const precio = elegida.precio ?? precioConPromo(plan, trmCop, elegida.promo)
     return {
@@ -310,6 +428,8 @@ export class ReservasService {
       descuentoCop: precio.descuentoCop,
       etiqueta: elegida.promo.checkoutLabel?.trim() || 'Descuento',
       promotionId: elegida.promo.id,
+      abonoCop,
+      restanteCop: precio.finalCop - abonoCop,
     }
   }
 
@@ -370,6 +490,6 @@ export class ReservasService {
     if (bloques.length === 0 || retenidas !== bloques.length) {
       throw new BadRequestException('Este cupo ya no está disponible.')
     }
-    return { id: r.id, planId: r.planId, promotionId: r.promotionId, bloques, plan: r.plan }
+    return { id: r.id, planId: r.planId, promotionId: r.promotionId, abonoCop: r.abonoCop, bloques, plan: r.plan }
   }
 }

@@ -323,6 +323,8 @@ export type ReservaCupo = {
   teacher: { id: string; fullName: string };
   user: { id: string; fullName: string; email: string } | null;
   promotion: { id: string; name: string; discountType: string; discountValue: number } | null;
+  /** Lo que ya abonó por otro medio (COP): el link cobra el precio menos esto. */
+  abonoCop: number;
   bloques: SlotRef[];
   /** AAAA-MM-DD (día Colombia). */
   startsOn: string;
@@ -341,6 +343,8 @@ export type ReservaInput = {
   startsOn: string;
   holdUntil?: string;
   promotionId?: string;
+  /** Lo que ya abonó (COP). */
+  abonoCop?: number;
   nota?: string;
 };
 /** Lo que ve quien abre el link: sin teléfono ni cuenta. Solo la vigente trae el resto. */
@@ -354,7 +358,8 @@ export type ReservaPublica =
       bloques: SlotRef[];
       startsOn: string;
       holdUntil: string;
-      precio: { listaCop: number; finalCop: number; descuentoCop: number; etiqueta: string | null; promotionId: string | null };
+      /** `restanteCop` = `finalCop` − `abonoCop`: lo que se cobra. */
+      precio: { listaCop: number; finalCop: number; descuentoCop: number; etiqueta: string | null; promotionId: string | null; abonoCop: number; restanteCop: number };
     };
 
 export type ReservaActiva = Extract<ReservaPublica, { estado: "activa" }>;
@@ -910,11 +915,23 @@ export const adminApi = {
   crearReserva: (body: ReservaInput) => apiPost<{ reserva: ReservaCupo; avisos: string[] }>("/admin/reservas", body),
   extenderReserva: (id: string, holdUntil: string) => apiPatch<ReservaCupo>(`/admin/reservas/${id}/extender`, { holdUntil }),
   cancelarReserva: (id: string) => apiPost<ReservaCupo>(`/admin/reservas/${id}/cancelar`),
-  reservaPagada: (id: string, studentId: string) =>
-    apiPost<{ ok: boolean; suscripcionActiva: boolean; clasesCreadas: number; reserva: ReservaCupo }>(
-      `/admin/reservas/${id}/pagada`,
-      { studentId },
-    ),
+  /** Fija (o cambia; con 0 quita) lo que la persona ya abonó. */
+  abonoReserva: (id: string, abonoCop: number) => apiPatch<ReservaCupo>(`/admin/reservas/${id}/abono`, { abonoCop }),
+  /** "Ya pagó por otro lado": a una cuenta existente o creando una nueva. Activa el plan desde el inicio. */
+  reservaPagada: (
+    id: string,
+    destino: { studentId: string } | { nuevaCuenta: { email: string; fullName: string; documento: string; telefono?: string } },
+  ) =>
+    apiPost<{
+      ok: boolean;
+      /** La cuenta ya tenía un plan activo que cubre el inicio: no se tocó. */
+      planConservado: boolean;
+      cuentaCreada: boolean;
+      clasesCreadas: number;
+      inicio: string | null;
+      fin: string | null;
+      reserva: ReservaCupo;
+    }>(`/admin/reservas/${id}/pagada`, destino),
   labJuegos: () => apiGet<LabJuegoAdmin[]>("/admin/lab/games"),
   labJuego: (id: string) => apiGet<LabJuegoAdminConHtml>(`/admin/lab/games/${id}`),
   crearLabJuego: (body: LabJuegoInput) => apiPost<LabJuegoAdmin>("/admin/lab/games", body),

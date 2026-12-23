@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, CalendarPlus, Check, Copy, Ellipsis, MessageCircle, Plus, Wallet, X } from "lucide-react";
+import { CalendarClock, CalendarPlus, Check, Copy, Ellipsis, HandCoins, MessageCircle, Plus, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi, type EstadoReserva, type ReservaCupo } from "@/lib/api/endpoints";
 import { Cargando, EstadoError, PageHeader, Vacio, btnChipInk, focusRing } from "@/components/app/AppUi";
 import { ChipEstado, Segmentado } from "@/components/admin/AdminUi";
-import { ExtenderDialog, NuevaReservaDialog, YaPagoDialog, fechaCorta, hoyBogota, horarioTexto } from "@/components/admin/ReservaDialogs";
+import { AbonoDialog, ExtenderDialog, NuevaReservaDialog, YaPagoDialog, fechaCorta, hoyBogota, horarioTexto } from "@/components/admin/ReservaDialogs";
 import { btnRow, btnRowInk, td, th } from "@/components/teacher/TeacherUi";
 import {
   AlertDialog,
@@ -49,6 +49,8 @@ function diasRestantes(holdUntil: string): number {
   return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(hy, hm - 1, hd)) / 86_400_000);
 }
 
+const copFmt = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+
 async function copiar(texto: string) {
   try {
     await navigator.clipboard.writeText(texto);
@@ -66,6 +68,7 @@ function AdminReservas() {
   const [nueva, setNueva] = useState(false);
   const [extendiendo, setExtendiendo] = useState<ReservaCupo | null>(null);
   const [pagando, setPagando] = useState<ReservaCupo | null>(null);
+  const [abonando, setAbonando] = useState<ReservaCupo | null>(null);
   const [cancelando, setCancelando] = useState<ReservaCupo | null>(null);
   // Los links ya copiados quedan marcados: al enviar varios es fácil perder el hilo.
   const [copiados, setCopiados] = useState<ReadonlySet<string>>(new Set());
@@ -160,6 +163,7 @@ function AdminReservas() {
                   onCopiar={() => void copiarLink(r)}
                   onExtender={() => setExtendiendo(r)}
                   onPagada={() => setPagando(r)}
+                  onAbono={() => setAbonando(r)}
                   onCancelar={() => setCancelando(r)}
                 />
               ))}
@@ -171,6 +175,7 @@ function AdminReservas() {
       <NuevaReservaDialog open={nueva} onOpenChange={setNueva} />
       <ExtenderDialog reserva={extendiendo} onOpenChange={(o) => !o && setExtendiendo(null)} />
       <YaPagoDialog reserva={pagando} onOpenChange={(o) => !o && setPagando(null)} />
+      <AbonoDialog reserva={abonando} onOpenChange={(o) => !o && setAbonando(null)} />
 
       <AlertDialog open={!!cancelando} onOpenChange={(o) => !o && !cancelarM.isPending && setCancelando(null)}>
         <AlertDialogContent>
@@ -205,6 +210,7 @@ function Fila({
   onCopiar,
   onExtender,
   onPagada,
+  onAbono,
   onCancelar,
 }: {
   r: ReservaCupo;
@@ -213,6 +219,7 @@ function Fila({
   onCopiar: () => void;
   onExtender: () => void;
   onPagada: () => void;
+  onAbono: () => void;
   onCancelar: () => void;
 }) {
   const celda = cn(td, "py-2.5", primera && "border-t-0");
@@ -234,6 +241,7 @@ function Fila({
         {r.plan.name}
         <span className="block text-[12px] text-brand-ink/70">{r.teacher.fullName}</span>
         {r.promotion ? <span className="block text-[12px] text-brand-ink/70">Promo: {r.promotion.name}</span> : null}
+        {r.abonoCop > 0 ? <span className="block text-[12px] font-bold text-brand-ink">Abonó {copFmt.format(r.abonoCop)}</span> : null}
       </td>
       <td className={cn(celda, "text-[13px] capitalize")}>
         {horarioTexto(r.bloques).split(" · ").map((t) => (
@@ -276,6 +284,9 @@ function Fila({
                     </a>
                   </DropdownMenuItem>
                 ) : null}
+                <DropdownMenuItem onSelect={onAbono} className={opcionMenu}>
+                  <HandCoins aria-hidden /> Registrar abono
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={onPagada} className={opcionMenu}>
                   <Wallet aria-hidden="true" /> Ya pagó por otro lado
                 </DropdownMenuItem>

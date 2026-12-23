@@ -25,6 +25,7 @@ class CrearReservaDto {
   @Matches(FECHA) startsOn!: string
   @IsOptional() @Matches(FECHA) holdUntil?: string
   @IsOptional() @IsString() @MaxLength(60) promotionId?: string
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) abonoCop?: number
   @IsOptional() @IsString() @MaxLength(500) nota?: string
 }
 
@@ -32,8 +33,20 @@ class ExtenderDto {
   @Matches(FECHA) holdUntil!: string
 }
 
+class AbonoDto {
+  @IsInt() @Min(0) @Max(100_000_000) abonoCop!: number
+}
+
+class NuevaCuentaDto {
+  @IsString() @MinLength(3) @MaxLength(200) email!: string
+  @IsString() @MinLength(2) @MaxLength(120) fullName!: string
+  @IsString() @MinLength(3) @MaxLength(40) documento!: string
+  @IsOptional() @IsString() @MaxLength(30) telefono?: string
+}
+
 class PagadaDto {
-  @IsString() @MinLength(1) studentId!: string
+  @IsOptional() @IsString() @MinLength(1) studentId?: string
+  @IsOptional() @ValidateNested() @Type(() => NuevaCuentaDto) nuevaCuenta?: NuevaCuentaDto
 }
 
 @ApiTags('admin')
@@ -62,9 +75,18 @@ export class AdminReservasController {
   @Post(':id/cancelar')
   cancel(@Param('id') id: string) { return this.svc.cancelar(id) }
 
-  /** @endpoint POST /api/v1/admin/reservas/:id/pagada  { studentId } — "ya pagó por otro lado" */
+  /** @endpoint PATCH /api/v1/admin/reservas/:id/abono  { abonoCop } — 0 lo quita */
+  @Patch(':id/abono')
+  abono(@Param('id') id: string, @Body() dto: AbonoDto) { return this.svc.registrarAbono(id, dto.abonoCop) }
+
+  /**
+   * @endpoint POST /api/v1/admin/reservas/:id/pagada  { studentId } | { nuevaCuenta: { email, fullName, documento, telefono? } }
+   * "Ya pagó por otro lado": traspasa el horario y activa el plan. Devuelve { planConservado, cuentaCreada, clasesCreadas, reserva }.
+   */
   @Post(':id/pagada')
-  paid(@Param('id') id: string, @Body() dto: PagadaDto) { return this.svc.marcarPagada(id, dto.studentId) }
+  paid(@Param('id') id: string, @Body() dto: PagadaDto) {
+    return this.svc.marcarPagada(id, { studentId: dto.studentId, nuevaCuenta: dto.nuevaCuenta })
+  }
 }
 
 /**

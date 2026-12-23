@@ -151,6 +151,10 @@ function BuscadorEstudiante({
   );
 }
 
+/** "175.000" / "$ 175.000" → 175000 (0 si está vacío). */
+const aPesos = (v: string) => Number(v.replace(/\D/g, "")) || 0;
+const copFmt = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+
 const textoDescuento = (p: { discountType: string; discountValue: number }) =>
   p.discountType === "PERCENT" ? `${p.discountValue}%` : p.discountType === "USD" ? `${p.discountValue} USD` : `$${p.discountValue.toLocaleString("es-CO")}`;
 
@@ -196,6 +200,7 @@ export function NuevaReservaDialog({
   const [hastaEditado, setHastaEditado] = useState(false);
   const [promotionId, setPromotionId] = useState("");
   const [nota, setNota] = useState("");
+  const [abono, setAbono] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const planes = (plansQ.data ?? []).filter((p: any) => p.isActive !== false);
@@ -248,6 +253,7 @@ export function NuevaReservaDialog({
     setHastaEditado(false);
     setPromotionId("");
     setNota("");
+    setAbono("");
     setError(null);
   }
 
@@ -263,6 +269,7 @@ export function NuevaReservaDialog({
         startsOn: inicio,
         holdUntil: hasta || inicio,
         promotionId: promotionId || undefined,
+        abonoCop: aPesos(abono) > 0 ? aPesos(abono) : undefined,
         nota: nota.trim() || undefined,
       }),
     onSuccess: ({ avisos }) => {
@@ -420,10 +427,26 @@ export function NuevaReservaDialog({
           {blocks.length > 0 ? <p className="mt-2 text-xs capitalize text-brand-ink/80">{horarioTexto(blocks)}</p> : null}
         </div>
 
-        <label className={labelCls}>
-          <span className="mb-1 block">Nota interna (opcional)</span>
-          <input value={nota} onChange={(e) => setNota(e.target.value)} maxLength={500} className={inputCls} />
-        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className={labelCls}>
+            <span className="mb-1 block">Ya abonó (COP, opcional)</span>
+            <input
+              value={abono}
+              onChange={(e) => setAbono(e.target.value.replace(/[^\d.]/g, ""))}
+              inputMode="numeric"
+              placeholder="Ej. 175000"
+              autoComplete="off"
+              className={inputCls}
+            />
+            <span className="mt-1 block text-xs font-normal text-brand-ink/70">
+              {aPesos(abono) > 0 ? `El link le cobrará el precio menos ${copFmt.format(aPesos(abono))}.` : "Si ya dejó un abono por transferencia, el link cobra solo lo que falta."}
+            </span>
+          </label>
+          <label className={labelCls}>
+            <span className="mb-1 block">Nota interna (opcional)</span>
+            <input value={nota} onChange={(e) => setNota(e.target.value)} maxLength={500} className={inputCls} />
+          </label>
+        </div>
 
         {!holdValido && (hasta || inicio) ? (
           <p className="text-xs font-semibold text-red-800">“Guardar hasta” no puede ser una fecha pasada.</p>
@@ -447,7 +470,10 @@ export function NuevaReservaDialog({
   );
 }
 
-/** "Ya pagó por otro lado": las franjas pasan a una cuenta de estudiante existente. */
+/**
+ * "Ya pagó por otro lado": el horario pasa a una cuenta de estudiante —una que ya
+ * existe o una nueva que se crea aquí— y su plan queda activo desde el inicio.
+ */
 export function YaPagoDialog({
   reserva,
   onOpenChange,
@@ -456,29 +482,53 @@ export function YaPagoDialog({
   onOpenChange: (o: boolean) => void;
 }) {
   const qc = useQueryClient();
+  const [modo, setModo] = useState<"existente" | "nueva">("nueva");
   const [cuenta, setCuenta] = useState<{ id: string; fullName: string; email: string } | null>(null);
+  const [nueva, setNueva] = useState({ email: "", documento: "", fullName: "", telefono: "" });
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setCuenta(reserva?.user ?? null);
+    setModo(reserva?.user ? "existente" : "nueva");
+    setNueva({ email: "", documento: "", fullName: reserva?.nombre ?? "", telefono: reserva?.telefono ?? "" });
     setError(null);
   }, [reserva?.id]);
 
   const m = useMutation({
-    mutationFn: () => adminApi.reservaPagada(reserva!.id, cuenta!.id),
+    mutationFn: () =>
+      modo === "existente"
+        ? adminApi.reservaPagada(reserva!.id, { studentId: cuenta!.id })
+        : adminApi.reservaPagada(reserva!.id, {
+            nuevaCuenta: {
+              email: nueva.email.trim(),
+              fullName: nueva.fullName.trim(),
+              documento: nueva.documento.trim(),
+              telefono: nueva.telefono.trim() || undefined,
+            },
+          }),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["admin"] });
       qc.invalidateQueries({ queryKey: ["schedule"] });
+      const cuentaTxt = r.cuentaCreada ? "Cuenta creada y correo de invitación enviado. " : "";
       toast.success(
-        r.suscripcionActiva
-          ? `Horario asignado y ${r.clasesCreadas} clase(s) creadas desde el inicio.`
-          : "Horario asignado. Activa su plan desde la ficha del alumno para generar las clases.",
-        { duration: 8000 },
+        r.planConservado
+          ? `${cuentaTxt}Horario asignado. Su plan activo se dejó como estaba.`
+          : `${cuentaTxt}Plan activado y horario asignado${r.clasesCreadas > 0 ? `: ${r.clasesCreadas} clase(s) creadas desde el inicio` : ""}.`,
+        { duration: 9000 },
       );
       onOpenChange(false);
     },
     onError: (e: unknown) => setError(e instanceof Error ? e.message : "No se pudo marcar como pagada"),
   });
+
+  const nuevaLista =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nueva.email.trim()) && nueva.documento.trim().length >= 3 && nueva.fullName.trim().length >= 2;
+  const listo = modo === "existente" ? !!cuenta : nuevaLista;
+  const tab = (activo: boolean) =>
+    cn(
+      "min-h-11 flex-1 border-2 border-brand-ink px-3 text-[13px] font-bold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-ink",
+      activo ? "bg-brand-ink text-brand-cream" : "bg-white text-brand-ink hover:bg-brand-cream-soft",
+    );
 
   return (
     <Dialog open={!!reserva} onOpenChange={(o) => !m.isPending && onOpenChange(o)}>
@@ -487,11 +537,51 @@ export function YaPagoDialog({
           <DialogTitle>Ya pagó por otro lado</DialogTitle>
           <DialogDescription>
             {reserva
-              ? `El horario de ${reserva.nombre} (${horarioTexto(reserva.bloques)}) pasa a ser el de la cuenta que elijas, con ${reserva.teacher.fullName}. El plan lo activas tú como siempre.`
+              ? `${reserva.nombre} queda con ${reserva.teacher.fullName} (${horarioTexto(reserva.bloques)}) y su plan ${reserva.plan.name} se activa desde el ${fechaCorta(reserva.startsOn)} (o desde hoy si esa fecha ya pasó), por un mes. Las clases se crean desde ese día. Si la cuenta ya tiene un plan activo que cubre esa fecha, el plan se deja como está y solo se le da el horario.`
               : ""}
           </DialogDescription>
         </DialogHeader>
-        <BuscadorEstudiante etiqueta="Cuenta del estudiante" valor={cuenta} onChange={setCuenta} />
+
+        <div role="group" aria-label="Tipo de cuenta" className="flex">
+          <button type="button" aria-pressed={modo === "existente"} onClick={() => { setModo("existente"); setError(null); }} className={tab(modo === "existente")}>
+            Ya tiene cuenta
+          </button>
+          <button type="button" aria-pressed={modo === "nueva"} onClick={() => { setModo("nueva"); setError(null); }} className={cn(tab(modo === "nueva"), "-ml-0.5")}>
+            Crear su cuenta
+          </button>
+        </div>
+
+        {modo === "existente" ? (
+          <BuscadorEstudiante etiqueta="Cuenta del estudiante" valor={cuenta} onChange={setCuenta} />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className={cn(labelCls, "sm:col-span-2")}>
+              <span className="mb-1 block">Correo</span>
+              <input
+                type="email"
+                value={nueva.email}
+                onChange={(e) => { setNueva({ ...nueva, email: e.target.value }); setError(null); }}
+                autoComplete="off"
+                maxLength={200}
+                className={inputCls}
+              />
+              <span className="mt-1 block text-xs font-normal text-brand-ink/70">Aquí le llega la invitación para poner su contraseña.</span>
+            </label>
+            <label className={labelCls}>
+              <span className="mb-1 block">Documento</span>
+              <input value={nueva.documento} onChange={(e) => setNueva({ ...nueva, documento: e.target.value })} maxLength={40} autoComplete="off" className={inputCls} />
+            </label>
+            <label className={labelCls}>
+              <span className="mb-1 block">Celular (opcional)</span>
+              <input value={nueva.telefono} onChange={(e) => setNueva({ ...nueva, telefono: e.target.value })} maxLength={30} inputMode="tel" autoComplete="off" className={inputCls} />
+            </label>
+            <label className={cn(labelCls, "sm:col-span-2")}>
+              <span className="mb-1 block">Nombre</span>
+              <input value={nueva.fullName} onChange={(e) => setNueva({ ...nueva, fullName: e.target.value })} maxLength={120} autoComplete="off" className={inputCls} />
+            </label>
+          </div>
+        )}
+
         {error ? (
           <p role="alert" className="border-2 border-red-700 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
             {error}
@@ -501,8 +591,78 @@ export function YaPagoDialog({
           <button type="button" onClick={() => onOpenChange(false)} disabled={m.isPending} className={btnLight}>
             Cancelar
           </button>
-          <button type="button" onClick={() => m.mutate()} disabled={!cuenta || m.isPending} className={btnInk}>
-            {m.isPending ? "Asignando…" : "Asignar horario a la cuenta"}
+          <button type="button" onClick={() => m.mutate()} disabled={!listo || m.isPending} className={btnInk}>
+            {m.isPending ? "Activando…" : modo === "nueva" ? "Crear cuenta y activar plan" : "Activar plan y asignar horario"}
+          </button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Registra (o cambia, o quita con 0) lo que la persona ya abonó. */
+export function AbonoDialog({
+  reserva,
+  onOpenChange,
+}: {
+  reserva: ReservaCupo | null;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const qc = useQueryClient();
+  const [valor, setValor] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setValor(reserva && reserva.abonoCop > 0 ? String(reserva.abonoCop) : "");
+    setError(null);
+  }, [reserva?.id]);
+
+  const monto = aPesos(valor);
+  const m = useMutation({
+    mutationFn: () => adminApi.abonoReserva(reserva!.id, monto),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin", "reservas"] });
+      qc.invalidateQueries({ queryKey: ["reserva"] });
+      toast.success(monto > 0 ? `Abono de ${copFmt.format(monto)} registrado. El link ya cobra solo lo que falta.` : "Abono quitado. El link vuelve a cobrar el precio completo.");
+      onOpenChange(false);
+    },
+    onError: (e: unknown) => setError(e instanceof Error ? e.message : "No se pudo registrar el abono"),
+  });
+
+  return (
+    <Dialog open={!!reserva} onOpenChange={(o) => !m.isPending && onOpenChange(o)}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Registrar abono</DialogTitle>
+          <DialogDescription>
+            {reserva
+              ? `Lo que ${reserva.nombre} ya pagó por otro medio. Su link de pago cobrará el precio del plan menos este valor. Deja el campo vacío o en 0 para quitarlo.`
+              : ""}
+          </DialogDescription>
+        </DialogHeader>
+        <label className={labelCls}>
+          <span className="mb-1 block">Abonó (COP)</span>
+          <input
+            value={valor}
+            onChange={(e) => { setValor(e.target.value.replace(/[^\d.]/g, "")); setError(null); }}
+            inputMode="numeric"
+            placeholder="Ej. 175000"
+            autoComplete="off"
+            className={inputCls}
+          />
+          {monto > 0 ? <span className="mt-1 block text-xs font-normal text-brand-ink/70">{copFmt.format(monto)}</span> : null}
+        </label>
+        {error ? (
+          <p role="alert" className="border-2 border-red-700 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+            {error}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <button type="button" onClick={() => onOpenChange(false)} disabled={m.isPending} className={btnLight}>
+            Cancelar
+          </button>
+          <button type="button" onClick={() => m.mutate()} disabled={m.isPending} className={btnInk}>
+            {m.isPending ? "Guardando…" : "Guardar abono"}
           </button>
         </DialogFooter>
       </DialogContent>

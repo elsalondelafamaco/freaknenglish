@@ -262,6 +262,12 @@ function ReservaPage() {
   }
 
   const hayDescuento = r.precio.descuentoCop > 0;
+  const abono = r.precio.abonoCop ?? 0;
+  const hayAbono = abono > 0;
+  // Lo que se cobra: el precio menos lo que ya abonó.
+  const restante = r.precio.restanteCop ?? r.precio.finalCop;
+  // Lo tachado junto al total: el precio con descuento si hay abono, si no la lista.
+  const tachado = hayAbono ? r.precio.finalCop : hayDescuento ? r.precio.listaCop : null;
 
   return (
     <Pantalla>
@@ -289,10 +295,11 @@ function ReservaPage() {
                   {r.precio.etiqueta ? <> · {r.precio.etiqueta}</> : null}
                 </span>
                 <span className="shrink-0">
-                  {hayDescuento ? (
-                    <span className="mr-1.5 text-xs text-brand-ink/70 line-through">{copFmt.format(r.precio.listaCop)}</span>
+                  {tachado !== null ? (
+                    <span className="mr-1.5 text-xs text-brand-ink/70 line-through">{copFmt.format(tachado)}</span>
                   ) : null}
-                  <b className="font-display text-[17px] font-extrabold">{copFmt.format(r.precio.finalCop)}</b>
+                  {hayAbono ? <span className="mr-1 text-xs">Te falta</span> : null}
+                  <b className="font-display text-[17px] font-extrabold">{copFmt.format(restante)}</b>
                 </span>
               </section>
               <PasoDePago
@@ -396,11 +403,30 @@ function ReservaPage() {
                 </div>
               </>
             ) : null}
-            <div className={`flex justify-between gap-3 font-extrabold ${hayDescuento ? "border-t-2 border-brand-ink pt-1" : ""}`}>
-              <dt>Se cobra</dt>
-              <dd>{copFmt.format(r.precio.finalCop)}</dd>
+            {hayAbono ? (
+              <>
+                {hayDescuento ? (
+                  <div className="flex justify-between gap-3 border-t-2 border-brand-ink pt-1">
+                    <dt>Total con descuento</dt>
+                    <dd>{copFmt.format(r.precio.finalCop)}</dd>
+                  </div>
+                ) : (
+                  <div className="flex justify-between gap-3">
+                    <dt>Precio</dt>
+                    <dd>{copFmt.format(r.precio.finalCop)}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between gap-3 font-bold">
+                  <dt>Ya abonaste</dt>
+                  <dd>−{copFmt.format(abono)}</dd>
+                </div>
+              </>
+            ) : null}
+            <div className={`flex justify-between gap-3 font-extrabold ${hayDescuento || hayAbono ? "border-t-2 border-brand-ink pt-1" : ""}`}>
+              <dt>{hayAbono ? "Te falta" : "Se cobra"}</dt>
+              <dd>{copFmt.format(restante)}</dd>
             </div>
-            <p className="pt-0.5 text-xs font-normal text-brand-ink/70">Pago de un mes. TRM en vivo.</p>
+            <p className="pt-0.5 text-xs font-normal text-brand-ink/70">{hayAbono ? "Pago del saldo de un mes. TRM en vivo." : "Pago de un mes. TRM en vivo."}</p>
           </dl>
 
           <div className="mt-4 border-2 border-brand-ink bg-white p-3">

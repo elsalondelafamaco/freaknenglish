@@ -116,8 +116,16 @@ export class CheckoutService {
     // promoción que fijó el admin, no la que traiga el enlace del navegador.
     const planPrecio = { id: plan.id, priceCop: plan.priceCop, priceUsd: plan.priceUsd }
     let elegida: Awaited<ReturnType<PromotionsService['elegirParaCobro']>>
+    // Con abono, lo que se cobra es lo que falta (precio de hoy − abono).
+    let restanteReserva: number | null = null
     if (reserva) {
       const p = await this.reservas.precioDe(reserva, planPrecio)
+      if (p.restanteCop <= 0) {
+        throw new BadRequestException(
+          'Esta reserva ya está cubierta con el abono. Avísanos por WhatsApp para registrarla como pagada.',
+        )
+      }
+      restanteReserva = p.restanteCop
       const promo = p.promotionId ? await this.prisma.promotion.findUnique({ where: { id: p.promotionId } }) : null
       elegida = promo
         ? {
@@ -128,7 +136,7 @@ export class CheckoutService {
     } else {
       elegida = await this.promos.elegirParaCobro(planPrecio, trmCop, esRenovacion, atribucion)
     }
-    const amountCop = elegida ? elegida.precio.finalCop : listaCop
+    const amountCop = restanteReserva ?? (elegida ? elegida.precio.finalCop : listaCop)
     const amountInCents = amountCop * 100
 
     // Selección de horario (SDD-scheduling-v2): validar contra ventana + plan.

@@ -69,6 +69,11 @@ const schema = z.object({
   // Solo para probar: con esto los eventos aparecen en Events Manager → Test
   // Events y no cuentan para las campañas. Se quita al terminar la prueba.
   META_TEST_EVENT_CODE: z.string().optional().default(''),
+
+  // ─── Conexión del chat (MCP de solo lectura) ────────────────────────────
+  // `nombre:sha256-de-la-clave`, separados por comas. Vacío = apagada (404).
+  CHAT_MCP_KEYS: z.string().optional().default(''),
+  CHAT_MCP_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(120),
 })
 
 export const env = schema.parse(process.env)

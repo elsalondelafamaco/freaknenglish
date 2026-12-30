@@ -29,6 +29,7 @@ import { PromotionsModule } from './modules/promotions/promotions.module'
 import { LabModule } from './modules/lab/lab.module'
 import { WrapsModule } from './modules/wraps/wraps.module'
 import { ReservasModule } from './modules/reservas/reservas.module'
+import { ChatMcpModule } from './modules/chat-mcp/chat-mcp.module'
 
 /**
  * ¿El endpoint (o su controlador) pidió este límite con @Throttle? @Throttle
@@ -48,7 +49,7 @@ function pideLimite(ctx: ExecutionContext, nombre: string): boolean {
           process.env.NODE_ENV !== 'production'
             ? { target: 'pino-pretty', options: { singleLine: true } }
             : undefined,
-        redact: ['req.headers.authorization', 'req.headers.cookie'],
+        redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-chat-context"]'],
       },
     }),
     ScheduleModule.forRoot(),
@@ -96,6 +97,7 @@ function pideLimite(ctx: ExecutionContext, nombre: string): boolean {
     LabModule,
     WrapsModule,
     ReservasModule,
+    ChatMcpModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }, BootstrapService],
 })

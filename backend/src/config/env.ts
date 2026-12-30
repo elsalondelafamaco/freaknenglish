@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as dotenv from 'dotenv'
 import { z } from 'zod'
 
@@ -6,6 +7,13 @@ import { z } from 'zod'
 // variables ya presentes en process.env. Sin esto, `nest start` local explota
 // con ZodError porque este módulo puede importarse antes que ConfigModule.
 dotenv.config()
+
+// La contraseña de ejemplo estuvo publicada en el repositorio. Se reconoce por su
+// huella para no volver a escribirla aquí.
+const EXAMPLE_PASSWORD_SHA256 = '3ac8772481faa3fa9531ef9ff0c5651fd60285402a12318dbc412760854b2c1b'
+
+const isExamplePassword = (value: string) =>
+  createHash('sha256').update(value.trim()).digest('hex') === EXAMPLE_PASSWORD_SHA256
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -17,9 +25,9 @@ const schema = z.object({
   JWT_EXPIRES_IN: z.string().default('15m'),
   // ─── Bootstrap de producción ──────────────────────────────────────────
   // Si al arrancar no existe NINGÚN admin, se crea uno con estas credenciales
-  // (defaults = seed local). Cambia la contraseña apenas entres.
-  ADMIN_EMAIL: z.string().default('admin@freakn.dev'),
-  ADMIN_PASSWORD: z.string().default('Freakn123!'),
+  // Sin las dos no se crea ninguno. Cambia la contraseña apenas entres.
+  ADMIN_EMAIL: z.string().trim().default(''),
+  ADMIN_PASSWORD: z.string().default(''),
   JWT_REFRESH_EXPIRES_IN: z.string().default('30d'),
   GOOGLE_CLIENT_ID: z.string().optional().default(''),
   GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
@@ -69,6 +77,14 @@ const schema = z.object({
   // Solo para probar: con esto los eventos aparecen en Events Manager → Test
   // Events y no cuentan para las campañas. Se quita al terminar la prueba.
   META_TEST_EVENT_CODE: z.string().optional().default(''),
+}).superRefine((values, ctx) => {
+  if (values.NODE_ENV === 'production' && isExamplePassword(values.ADMIN_PASSWORD)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['ADMIN_PASSWORD'],
+      message: 'Es la contraseña de ejemplo, que es pública. Pon una propia para arrancar en producción.',
+    })
+  }
 })
 
 export const env = schema.parse(process.env)

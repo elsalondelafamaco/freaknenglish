@@ -9,7 +9,7 @@ import { env } from '../config/env'
  *
  * - Planes: sólo crea los que falten (no pisa precios editados por el admin).
  * - Admin: sólo si NO existe ningún usuario con rol admin. Credenciales desde
- *   ADMIN_EMAIL / ADMIN_PASSWORD (defaults = seed local, cámbialos en prod).
+ *   ADMIN_EMAIL / ADMIN_PASSWORD. Si falta alguna, no se crea y queda en el log.
  *
  * Es idempotente y nunca lanza: un fallo aquí no debe tumbar el boot.
  */
@@ -51,6 +51,10 @@ export class BootstrapService implements OnApplicationBootstrap {
   private async ensureAdmin() {
     const admins = await this.prisma.user.count({ where: { role: 'admin', deletedAt: null } })
     if (admins > 0) return
+    if (!env.ADMIN_EMAIL || !env.ADMIN_PASSWORD) {
+      this.log.error('No hay ningún admin y no se creó: define ADMIN_EMAIL y ADMIN_PASSWORD y reinicia.')
+      return
+    }
     const email = env.ADMIN_EMAIL.toLowerCase()
     const passwordHash = await argon2.hash(env.ADMIN_PASSWORD)
     await this.prisma.user.upsert({
@@ -65,7 +69,7 @@ export class BootstrapService implements OnApplicationBootstrap {
       },
     })
     this.log.warn(
-      `No existía ningún admin: se creó ${email}. Cambia la contraseña o define ADMIN_EMAIL/ADMIN_PASSWORD.`,
+      `No existía ningún admin: se creó ${email}. Cambia la contraseña apenas entres.`,
     )
   }
 }

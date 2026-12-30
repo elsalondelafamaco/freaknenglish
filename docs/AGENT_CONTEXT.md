@@ -186,9 +186,9 @@ por Jitsi/Daily embebido).
 
 | Email                 | Password    | Rol     | Notas                                |
 | --------------------- | ----------- | ------- | ------------------------------------ |
-| estudiante@freakn.dev | Freakn123!  | student | Tiene suscripción `active` al 4-días |
-| profe@freakn.dev      | Freakn123!  | teacher | Asignado al estudiante demo          |
-| admin@freakn.dev      | Freakn123!  | admin   |                                      |
+| estudiante@freakn.dev | `SEED_PASSWORD`| student | Tiene suscripción `active` al 4-días |
+| profe@freakn.dev      | `SEED_PASSWORD`| teacher | Asignado al estudiante demo          |
+| admin@freakn.dev      | `SEED_PASSWORD`| admin   |                                      |
 
 Implementar como **seed Prisma** (`prisma/seed.ts`) replicando
 `src/lib/domain/seed.ts`.

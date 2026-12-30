@@ -33,9 +33,9 @@ El mock pre-siembra los siguientes usuarios (ver `src/lib/domain/seed.ts`):
 
 | Email                   | Password    | Rol      |
 | ----------------------- | ----------- | -------- |
-| estudiante@freakn.dev   | Freakn123!  | student  |
-| profe@freakn.dev        | Freakn123!  | teacher  |
-| admin@freakn.dev        | Freakn123!  | admin    |
+| estudiante@freakn.dev   | `SEED_PASSWORD`| student  |
+| profe@freakn.dev        | `SEED_PASSWORD`| teacher  |
+| admin@freakn.dev        | `SEED_PASSWORD`| admin    |
 
 El estudiante demo trae además una suscripción `active` al plan `4-dias` para
 poder probar `/app` sin pasar por checkout. Reset con `localStorage.clear()`.

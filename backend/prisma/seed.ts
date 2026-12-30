@@ -1,15 +1,22 @@
 /**
  * Prisma seed — replicates storefront/src/lib/domain/seed.ts so anyone can
- * sign in with the same demo credentials documented in docs/migration.md.
+ * sign in with the demo users documented in docs/migration.md.
+ *
+ * La contraseña sale de SEED_PASSWORD. Si falta, se inventa una y se imprime.
+ * Solo para bases locales: con NODE_ENV=production no corre.
  *
  * Run with:  bun run prisma:seed   (or)  npx tsx prisma/seed.ts
  */
 import { PrismaClient, AppRole, EnglishLevel } from '@prisma/client'
 import * as argon2 from 'argon2'
+import { randomBytes } from 'node:crypto'
 
 const prisma = new PrismaClient()
 
 async function main() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('El seed crea usuarios de prueba: no se corre en producción.')
+  }
   // Plans (must match storefront/src/lib/domain/plans.ts)
   const plans = [
     { id: '3-dias', name: '3 días / semana', daysPerWeek: 3, priceCop: 280000 },
@@ -24,7 +31,8 @@ async function main() {
     })
   }
 
-  const pw = await argon2.hash('Freakn123!')
+  const password = process.env.SEED_PASSWORD || randomBytes(9).toString('base64url')
+  const pw = await argon2.hash(password)
   const users = [
     { email: 'estudiante@freakn.dev', fullName: 'Estudiante Demo', role: AppRole.student, englishLevel: EnglishLevel.beginner },
     { email: 'profe@freakn.dev', fullName: 'Profe Demo', role: AppRole.teacher, englishLevel: null },
@@ -33,7 +41,7 @@ async function main() {
   for (const u of users) {
     await prisma.user.upsert({
       where: { email: u.email },
-      update: {},
+      update: { passwordHash: pw },
       create: {
         email: u.email,
         passwordHash: pw,
@@ -61,7 +69,7 @@ async function main() {
     },
   })
 
-  console.log('✔ Seed completo. Credenciales en docs/migration.md')
+  console.log(`✔ Seed completo. Contraseña de los tres usuarios: ${password}`)
 }
 
 main()

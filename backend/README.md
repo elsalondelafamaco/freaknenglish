@@ -46,7 +46,7 @@ cp .env.example .env       # fill in JWT secrets at minimum
 docker compose up -d       # Postgres + Redis
 bun install                # or: npm install
 bun run prisma:migrate     # creates schema
-bun run prisma:seed        # demo users
+bun run prisma:seed        # demo users (prints their password)
 bun run dev                # nest start --watch
 ```
 
@@ -56,9 +56,9 @@ Swagger UI: <http://localhost:3000/api/docs>.
 
 | Role     | Email                    | Password    |
 | -------- | ------------------------ | ----------- |
-| student  | estudiante@freakn.dev    | Freakn123!  |
-| teacher  | profe@freakn.dev         | Freakn123!  |
-| admin    | admin@freakn.dev         | Freakn123!  |
+| student  | estudiante@freakn.dev    | `SEED_PASSWORD`|
+| teacher  | profe@freakn.dev         | `SEED_PASSWORD`|
+| admin    | admin@freakn.dev         | `SEED_PASSWORD`|
 
 ## Deploy to Railway
 

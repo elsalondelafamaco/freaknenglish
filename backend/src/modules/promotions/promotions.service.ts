@@ -53,7 +53,8 @@ export class PromotionsService {
   private async usosPorPromo(): Promise<Map<string, number>> {
     const g = await this.prisma.paymentIntent.groupBy({
       by: ['promotionId'],
-      where: { status: 'APPROVED', promotionId: { not: null } },
+      // El abono de un cupo no gasta un uso: lo cuenta el pago que completa el mes.
+      where: { status: 'APPROVED', promotionId: { not: null }, esAbono: false },
       _count: { _all: true },
     })
     return new Map(g.map((x) => [x.promotionId as string, x._count._all]))

@@ -137,6 +137,16 @@ export const templates = {
       { preheader: `Pago por ${money(v.amountInCents, v.currency)} confirmado` },
     ),
 
+  /** Cupo separado con el abono, y el recordatorio de pagar lo que falta. */
+  cupo_separado: (v: { fullName: string; planName: string; abonoCop: number; empieza: string; hasta: string; link: string; recordatorio?: boolean }) =>
+    wrap(
+      v.recordatorio ? 'Falta poco para empezar' : 'Tu cupo está separado',
+      `<p>Hola ${v.fullName}, ${v.recordatorio ? 'tu cupo sigue separado, pero falta pagar el resto' : `recibimos tu abono de <b>${money(v.abonoCop * 100, 'COP')}</b>`} del plan <b>${v.planName}</b>.</p>
+       <p>Empiezas el <b>${v.empieza}</b>. Para conservar tu horario y tu profe, paga lo que falta a más tardar el <b>${v.hasta}</b>. Después de ese día el horario se libera y el abono no se devuelve.</p>
+       ${cta(v.link, 'Ver mi cupo y pagar lo que falta')}`,
+      { preheader: `Paga lo que falta a más tardar el ${v.hasta}` },
+    ),
+
   reminder_24h: (v: { startsAt: string; zona?: string }) =>
     wrap('Tu clase es mañana', `<p>Te esperamos el <b>${fmtDate(v.startsAt, v.zona)}</b>.</p>${cta(`${env.PUBLIC_SITE_URL}/app/calendar`, 'Ver mi calendario')}`),
 

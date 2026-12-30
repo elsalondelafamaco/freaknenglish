@@ -98,6 +98,11 @@ export class AdminReservasController {
 export class PublicReservasController {
   constructor(private svc: ReservasService) {}
 
+  /** @endpoint GET /api/v1/public/reservas/abono/:planId — cuánto cuesta separar el cupo hoy. */
+  @Get('abono/:planId')
+  @Header('Cache-Control', 'no-store')
+  abono(@Param('planId') planId: string) { return this.svc.cotizarAbono(planId) }
+
   /** @endpoint GET /api/v1/public/reservas/:codigo */
   @Get(':codigo')
   @Header('X-Robots-Tag', 'noindex, nofollow')

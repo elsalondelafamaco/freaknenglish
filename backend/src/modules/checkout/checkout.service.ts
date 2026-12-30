@@ -11,6 +11,7 @@ import { PromotionsService } from '../promotions/promotions.service'
 import { Atribucion, precioListaCop } from '../promotions/promo-precio'
 import { esRenovacionDe } from './precio-renovacion'
 import { ReservasService } from '../reservas/reservas.service'
+import { inicioDelDia, mitadDe, motivoInicioInvalido } from '../reservas/reserva-reglas'
 
 @Injectable()
 export class CheckoutService {
@@ -45,7 +46,16 @@ export class CheckoutService {
     atribucion?: Atribucion
     /** Código del link de una reserva de cupo: fija plan, horario y promoción. */
     reservaCodigo?: string
+    /** AAAA-MM-DD: separar el cupo con la mitad del mes y empezar ese día. */
+    abonoEmpiezaEl?: string
   }) {
+    const esAbono = !!input.abonoEmpiezaEl
+    if (esAbono) {
+      if (input.reservaCodigo) throw new BadRequestException('Ese cupo ya está separado: paga lo que falta desde su enlace.')
+      const motivo = motivoInicioInvalido(input.abonoEmpiezaEl)
+      if (motivo) throw new BadRequestException(motivo)
+      if (!input.slots?.length) throw new BadRequestException('Elige tu horario antes de separar el cupo.')
+    }
     // Una reserva de cupo manda: el plan y el horario salen de ELLA, nunca del
     // navegador, y sus franjas ya están retenidas (no se reserva nada nuevo).
     const reserva = input.reservaCodigo ? await this.reservas.paraPagar(input.reservaCodigo) : null
@@ -90,6 +100,12 @@ export class CheckoutService {
     // la semana pagando 5. Ahí sí toca elegir las horas nuevas, y ahora el
     // selector ya le habla en su hora, que era lo que fallaba.
     const propias = buyer?.id ? await this.slots.slotsOfStudent(buyer.id) : []
+
+    if (esAbono && (propias.length > 0 || buyer?.subscription?.status === 'active')) {
+      throw new BadRequestException(
+        'Separar el cupo con abono es para alumnos nuevos o que vuelven. Si ya tienes tu horario, escríbenos por WhatsApp.',
+      )
+    }
 
     // Quien ya tiene profe y horario solo puede renovar SU plan desde aquí.
     // Cambiar a otro plan al pagar deja de ser renovación y el sistema le asigna
@@ -136,7 +152,8 @@ export class CheckoutService {
     } else {
       elegida = await this.promos.elegirParaCobro(planPrecio, trmCop, esRenovacion, atribucion)
     }
-    const amountCop = restanteReserva ?? (elegida ? elegida.precio.finalCop : listaCop)
+    const precioCop = elegida ? elegida.precio.finalCop : listaCop
+    const amountCop = restanteReserva ?? (esAbono ? mitadDe(precioCop) : precioCop)
     const amountInCents = amountCop * 100
 
     // Selección de horario (SDD-scheduling-v2): validar contra ventana + plan.
@@ -183,6 +200,7 @@ export class CheckoutService {
         atribucion: atribucion ? (atribucion as Record<string, string>) : undefined,
         ...(esRenovacion || reserva ? { assignmentMode: 'auto' } : {}),
         ...(reserva ? { reservaId: reserva.id } : {}),
+        ...(esAbono ? { esAbono, empiezaEl: inicioDelDia(input.abonoEmpiezaEl!) } : {}),
         // La zona con la que vio las horas al elegir. Se valida aquí porque
         // llega de un formulario público: un valor corrupto no puede quedar
         // guardado en la cuenta.
@@ -195,7 +213,7 @@ export class CheckoutService {
         clientIp: input.clientIp?.slice(0, 64) || undefined,
         clientUserAgent: input.clientUserAgent?.slice(0, 500) || undefined,
         // Credenciales elegidas en el checkout: solo se guarda el hash.
-        passwordHash: input.password ? await argon2.hash(input.password) : undefined,
+        passwordHash: input.password && !esAbono ? await argon2.hash(input.password) : undefined,
         // Llave para pagar o retomar este intento desde el navegador (cobro
         // directo). La referencia sola no alcanza: se ve en correos y URLs.
         accessKey: crypto.randomBytes(24).toString('base64url'),
@@ -214,6 +232,11 @@ export class CheckoutService {
       // Reserva de 20 min (decisión Q3). Renovación: los slots propios cuentan.
       const r = await this.slots.reserveForIntent(intent.id, slots, input.userId ?? buyer?.id)
       assignmentMode = r.mode
+      // Un abono compra un horario concreto: sin profesor que lo cubra no se cobra.
+      if (esAbono && r.mode !== 'auto') {
+        await this.prisma.paymentIntent.delete({ where: { id: intent.id } })
+        throw new BadRequestException('Ese horario acaba de ocuparse. Elige otro para separar tu cupo.')
+      }
       await this.prisma.paymentIntent.update({ where: { id: intent.id }, data: { assignmentMode } })
     }
 

@@ -305,6 +305,10 @@ model PaymentIntent {
   /// retenidas, así que no se reserva nada nuevo y al aprobarse pasan a ser del
   /// alumno que pagó.
   reservaId            String?  @map("reserva_id")
+  /// Abono para separar un cupo: es la mitad del mes y NO activa ningún plan. Al
+  /// aprobarse nace la reserva (que queda en `reservaId`) con el inicio elegido.
+  esAbono              Boolean   @default(false) @map("es_abono")
+  empiezaEl            DateTime? @map("empieza_el")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
@@ -1064,8 +1068,11 @@ model ReservaCupo {
   /// Hasta cuándo se guarda el cupo: el FINAL de ese día en Bogotá.
   holdUntil   DateTime @map("hold_until")
   promotionId String?  @map("promotion_id")
-  /// Lo que ya abonó (COP) por transferencia u otro medio: el link cobra el precio menos esto.
+  /// Lo que ya abonó (COP), por Wompi o por otro medio: el link cobra el precio menos esto.
   abonoCop    Int      @default(0) @map("abono_cop")
+  /// Correo de quien separó el cupo pagando el abono en la página. Vacío en las
+  /// reservas que crea el admin: es también lo que distingue unas de otras.
+  correo      String?
   /// activa | pagada | vencida | cancelada
   status      String   @default("activa")
   nota        String?

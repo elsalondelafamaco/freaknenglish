@@ -365,6 +365,9 @@ export type ReservaPublica =
 export type ReservaActiva = Extract<ReservaPublica, { estado: "activa" }>;
 
 export const reservasPublicApi = {
+  /** Cuánto cuesta hoy separar el cupo de un plan y entre qué días puede empezar. */
+  cotizarAbono: (planId: string) =>
+    apiGet<{ precioCop: number; abonoCop: number; desde: string; hasta: string }>(`/public/reservas/abono/${encodeURIComponent(planId)}`),
   porCodigo: (codigo: string) => apiGet<ReservaPublica>(`/public/reservas/${encodeURIComponent(codigo)}`),
 };
 
@@ -452,6 +455,9 @@ export type EstadoDePago = {
   amountInCents: number;
   currency: string;
   esRenovacion: boolean;
+  /** Pagó la mitad para separar su cupo; al aprobarse, `reservaCodigo` abre su página. */
+  esAbono?: boolean;
+  reservaCodigo?: string | null;
   /** El cobro pedido no se creó porque ya había uno en curso: se retoma ese. */
   reanudado?: boolean;
   /** Hay fuente de pago en el intento: el débito se activa al aprobarse el pago. */
@@ -461,7 +467,7 @@ export type EstadoDePago = {
 };
 
 export const checkoutApi = {
-  createIntent: (body: { planId: string; /** Link de una reserva de cupo: el servidor fija plan, horario y precio. */ reservaCodigo?: string; customerEmail: string; customerName: string; customerPhone: string; customerDocument: string; userId?: string; slots?: SlotRef[]; password?: string; timezone?: string; fbp?: string; fbc?: string; eventSourceUrl?: string; atribucion?: Partial<Record<"promo" | "utm_source" | "utm_medium" | "utm_campaign" | "utm_content", string>> }) =>
+  createIntent: (body: { planId: string; /** Link de una reserva de cupo: el servidor fija plan, horario y precio. */ reservaCodigo?: string; /** AAAA-MM-DD: separa el cupo con la mitad y empieza ese día. */ abonoEmpiezaEl?: string; customerEmail: string; customerName: string; customerPhone: string; customerDocument: string; userId?: string; slots?: SlotRef[]; password?: string; timezone?: string; fbp?: string; fbc?: string; eventSourceUrl?: string; atribucion?: Partial<Record<"promo" | "utm_source" | "utm_medium" | "utm_campaign" | "utm_content", string>> }) =>
     apiPost<{
       intentId: string;
       reference: string;
@@ -499,6 +505,9 @@ export const checkoutApi = {
       amountInCents: number | null;
       currency: string | null;
       esRenovacion: boolean;
+      esAbono?: boolean;
+      /** Aprobado, pero algo no cuadra y lo revisa una persona. */
+      enRevision?: boolean;
       yaEraCliente?: boolean;
     }>("/checkout/status", params),
 };

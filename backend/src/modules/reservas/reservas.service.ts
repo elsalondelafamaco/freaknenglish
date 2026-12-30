@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
-import { randomInt } from 'node:crypto'
 import { PrismaService } from '../../prisma/prisma.service'
 import { hasRole } from '../../common/roles'
 import { normalizarEmail } from '../../common/email'
@@ -10,37 +9,14 @@ import { PromotionsService } from '../promotions/promotions.service'
 import { aplicaAPlan, PlanPrecio, precioConPromo, precioListaCop } from '../promotions/promo-precio'
 import { SchedulingService } from '../scheduling/scheduling.service'
 import { SlotRef, SlotsService } from '../scheduling/slots.service'
+import { diaBogota, finDelDia, hoyBogota, inicioDelDia, mitadDe, nuevoCodigo, ventanaDeAbono } from './reserva-reglas'
 
 export type EstadoReserva = 'activa' | 'pagada' | 'vencida' | 'cancelada'
 const ESTADOS: EstadoReserva[] = ['activa', 'pagada', 'vencida', 'cancelada']
 
-/** Sin 0/o ni 1/l/i: si alguien lo dicta o lo copia a mano no se confunde. */
-const ALFABETO = '23456789abcdefghjkmnpqrstuvwxyz'
-const LARGO_CODIGO = 10
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/
-const BOGOTA_OFFSET_MS = 5 * 60 * 60 * 1000
 /** Cuánto tiempo siguen apareciendo en la lista las reservas que ya no están vigentes. */
 const DIAS_HISTORIAL = 90
-
-/** ~8×10^14 combinaciones con azar criptográfico: el link no se adivina probando. */
-function nuevoCodigo() {
-  return Array.from({ length: LARGO_CODIGO }, () => ALFABETO[randomInt(ALFABETO.length)]).join('')
-}
-
-/** Hoy en Colombia como AAAA-MM-DD. */
-export function hoyBogota(): string {
-  return new Date(Date.now() - BOGOTA_OFFSET_MS).toISOString().slice(0, 10)
-}
-
-/** Un instante → su día en Colombia, AAAA-MM-DD. */
-function diaBogota(d: Date): string {
-  return new Date(d.getTime() - BOGOTA_OFFSET_MS).toISOString().slice(0, 10)
-}
-
-/** "2027-01-05" → medianoche de ese día en Bogotá. */
-const inicioDelDia = (f: string) => new Date(`${f}T00:00:00-05:00`)
-/** "2027-01-05" → el FINAL de ese día en Bogotá: la reserva vale todo el día. */
-const finDelDia = (f: string) => new Date(`${f}T23:59:59.999-05:00`)
 
 function fechaValida(f: unknown, campo: string): string {
   if (typeof f !== 'string' || !FECHA_RE.test(f) || Number.isNaN(inicioDelDia(f).getTime())) {
@@ -434,6 +410,17 @@ export class ReservasService {
   }
 
   // ── Público ─────────────────────────────────────────────────────────
+
+  /**
+   * Cuánto se paga hoy para separar el cupo de un plan, y entre qué fechas puede
+   * empezar. Mismo precio que el cobro: la mitad de lo que valdría hoy el mes.
+   */
+  async cotizarAbono(planId: string) {
+    const plan = await this.prisma.plan.findUnique({ where: { id: planId } })
+    if (!plan || !plan.isActive) throw new NotFoundException('Plan no encontrado')
+    const p = await this.precioDe({ planId, promotionId: null }, plan)
+    return { precioCop: p.finalCop, abonoCop: mitadDe(p.finalCop), ...ventanaDeAbono() }
+  }
 
   private async porCodigo(codigo: string) {
     const c = String(codigo ?? '').toLowerCase()

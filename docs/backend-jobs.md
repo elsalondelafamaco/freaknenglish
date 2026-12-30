@@ -103,3 +103,10 @@ Cuando se enchufe Resend real:
 ## Internal triggers
 
 (se llenan cuando aparezcan)
+
+### abono-cupo
+- Tipo: trigger (pago aprobado) y cron (tick de 5 min)
+- Propósito: separar un cupo cuando Wompi aprueba el abono del 50 % (`PaymentIntent.esAbono`), recordar el resto 3 días antes y avisar al equipo si vence.
+- Side effects: crea la `ReservaCupo` con sus franjas `reserved` y manda `cupo_separado`. No crea cuenta ni activa plan: eso pasa al pagar el resto en `/reserva/<codigo>`.
+- Idempotencia: el pago se enlaza a una sola reserva dentro de la misma transacción.
+- Si ya no hay profesor para ese horario: `reviewReason` en el pago y aviso a los admins.

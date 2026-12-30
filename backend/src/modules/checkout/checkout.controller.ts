@@ -2,7 +2,7 @@ import { Body, Controller, Get, NotFoundException, Param, Post, Query, Req } fro
 import type { Request } from 'express'
 import { ApiTags } from '@nestjs/swagger'
 import { SkipThrottle, Throttle } from '@nestjs/throttler'
-import { IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator'
+import { IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator'
 import { Type } from 'class-transformer'
 import { CheckoutService } from './checkout.service'
 import { WompiService } from '../wompi/wompi.service'
@@ -23,6 +23,8 @@ class CreateIntentDto {
   @IsString() planId!: string
   /** Código del link de pago de una reserva de cupo (`/reserva/<codigo>`). */
   @IsString() @IsOptional() @MaxLength(20) reservaCodigo?: string
+  /** AAAA-MM-DD: separa el cupo con la mitad y empieza ese día. El monto lo pone el servidor. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) abonoEmpiezaEl?: string
   @IsEmail() customerEmail!: string
   @IsString() @MinLength(2) customerName!: string
   @IsString() @MinLength(6) customerPhone!: string
@@ -179,6 +181,8 @@ export class CheckoutController {
         amountInCents: null,
         currency: null,
         esRenovacion: false,
+        esAbono: false,
+        enRevision: false,
         yaEraCliente: false,
       }
     }
@@ -187,7 +191,7 @@ export class CheckoutController {
     const yaEraCliente =
       intent.status === 'APPROVED' && !!intent.userId
         ? (await this.prisma.paymentIntent.count({
-            where: { userId: intent.userId, status: 'APPROVED' as any, id: { not: intent.id } },
+            where: { userId: intent.userId, status: 'APPROVED' as any, esAbono: false, id: { not: intent.id } },
           })) > 0
         : false
     return {
@@ -202,6 +206,8 @@ export class CheckoutController {
       amountInCents: intent.amountInCents,
       currency: intent.currency,
       esRenovacion: intent.esRenovacion,
+      esAbono: intent.esAbono,
+      enRevision: !!intent.reviewReason,
       yaEraCliente,
     }
   }

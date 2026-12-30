@@ -10,6 +10,7 @@ import { MetaCapiService } from '../meta/meta-capi.service'
 import { env } from '../../config/env'
 import { WompiApi, TransaccionWompi } from './wompi-api'
 import { DebitoAutomaticoService } from './debito-automatico.service'
+import { AbonoCupoService } from './abono-cupo.service'
 
 /**
  * Referencia del INTENTO a partir de la del cobro. El cobro directo manda una
@@ -49,6 +50,7 @@ export class WompiService {
     private meta: MetaCapiService,
     private api: WompiApi,
     private debito: DebitoAutomaticoService,
+    private abonos: AbonoCupoService,
   ) {}
 
   /**
@@ -304,11 +306,21 @@ export class WompiService {
     // `paymentEvent` único, para contar UN fallo por evento aunque lleguen el
     // webhook, la consulta y la conciliación. Un fallo aquí no puede romper la
     // finalización del pago.
-    if (['DECLINED', 'VOIDED', 'ERROR'].includes(tx.status)) {
+    if (['DECLINED', 'VOIDED', 'ERROR'].includes(tx.status) && !intent.esAbono) {
       const manejar = intent.esCobroAutomatico
         ? this.debito.alFallarCobroAutomatico(intent)
         : this.debito.alRechazarPagoManual(intent)
       await manejar.catch((e) => this.log.error(`[finalize] débito automático tras ${tx.status}: ${(e as Error).message}`))
+    }
+
+    // Un abono separa el cupo y nada más: ni cuenta, ni plan, ni clases, hasta que
+    // pague lo que falta desde el enlace de su reserva.
+    if (tx.status === 'APPROVED' && intent.esAbono) {
+      const motivo = await this.abonos.confirmar(intent)
+      if (!motivo) return { ok: true, status: tx.status }
+      await this.prisma.paymentIntent.update({ where: { id: intent.id }, data: { reviewReason: motivo } })
+      await this.avisarRevision(intent.id, intent.reference, motivo)
+      return { ok: true, review: true, status: tx.status }
     }
 
     if (tx.status === 'APPROVED') {
@@ -366,7 +378,7 @@ export class WompiService {
         // ¿Ya había pagado antes? Entonces es un alumno que vuelve, no una venta
         // nueva: a Meta va como renovación y no como `Purchase` (ver meta-capi).
         const pagosPrevios = await this.prisma.paymentIntent
-          .count({ where: { userId, status: 'APPROVED' as any, id: { not: intent.id } } })
+          .count({ where: { userId, status: 'APPROVED' as any, esAbono: false, id: { not: intent.id } } })
           .catch(() => 0)
         await this.meta.reportarCompra({ ...intent, userId, approvedAt: new Date(), yaEraCliente: pagosPrevios > 0 })
       })()

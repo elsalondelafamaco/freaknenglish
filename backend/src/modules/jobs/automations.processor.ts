@@ -11,6 +11,7 @@ import { WompiService } from '../wompi/wompi.service'
 import { ExchangeService } from '../exchange/exchange.service'
 import { precioDeListaCop } from '../checkout/precio-renovacion'
 import { CobroAutomaticoService } from '../wompi/cobro-automatico.service'
+import { AbonoCupoService } from '../wompi/abono-cupo.service'
 import { MAX_FALLOS_DEBITO } from '../wompi/debito-automatico.service'
 
 /**
@@ -30,6 +31,7 @@ export class AutomationsProcessor extends WorkerHost {
     private wompi: WompiService,
     private cobroAutomatico: CobroAutomaticoService,
     private exchange: ExchangeService,
+    private abonos: AbonoCupoService,
   ) {
     super()
   }
@@ -69,6 +71,8 @@ export class AutomationsProcessor extends WorkerHost {
     await this.slots.expirarReservasVencidas().catch((e) =>
       this.log.error(`[reservas] ${(e as Error).message}`),
     )
+    // Cupos separados con abono: recuerda pagar lo que falta y avisa si uno venció.
+    await this.abonos.avisar().catch((e) => this.log.error(`[abonos] ${(e as Error).message}`))
     // Pagos que quedaron pendientes sin que nadie volviera a mirarlos (aprobó
     // en Nequi y cerró Instagram, volvió del banco a otra pestaña): se le
     // pregunta a Wompi en vez de depender solo del webhook.

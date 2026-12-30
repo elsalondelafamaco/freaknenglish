@@ -7,7 +7,7 @@ import { Logo } from "@/components/site/Logo";
 import { Field, inputClass, ErrorBox, btnPrimary, focusRing, linkPlain } from "@/components/site/AuthShell";
 import { LegalLinks } from "@/components/site/LegalLinks";
 import { PhoneInput, validatePhone } from "@/components/app/PhoneInput";
-import { checkoutApi, plansApi, scheduleApi, type InfoDePago, type SlotRef } from "@/lib/api/endpoints";
+import { checkoutApi, plansApi, reservasPublicApi, scheduleApi, type EstadoDePago, type InfoDePago, type SlotRef } from "@/lib/api/endpoints";
 import { useZonaDelNavegador } from "@/lib/domain/zona-navegador";
 import { copAcobrar } from "@/lib/domain/plans";
 import { usePromos } from "@/lib/domain/use-promos";
@@ -30,6 +30,8 @@ export const Route = createFileRoute("/checkout/$planId")({
     // Pago en curso (cobro dentro del sitio): con esto la página lo retoma al
     // recargar o al volver de Nequi o del banco.
     pago: z.string().optional().catch(undefined),
+    // Separar el cupo con la mitad, en vez de pagar el mes completo.
+    abono: z.enum(["si"]).optional().catch(undefined),
   }),
   component: CheckoutPage,
 });
@@ -49,7 +51,7 @@ const copFmt = new Intl.NumberFormat("es-CO", { style: "currency", currency: "CO
 
 function CheckoutPage() {
   const { planId } = Route.useParams();
-  const { slots: slotsRaw, pago: pagoRaw } = Route.useSearch();
+  const { slots: slotsRaw, pago: pagoRaw, abono: abonoRaw } = Route.useSearch();
   const { user, signOut } = useAuth();
   const nav = useNavigate();
   const selSlots = useMemo(() => decodeSlots(slotsRaw), [slotsRaw]);
@@ -114,6 +116,19 @@ function CheckoutPage() {
     enabled: selSlots.length > 0,
   });
   const assignable = availQ.data?.assignable ?? true;
+
+  // Separar el cupo: solo para quien entra o vuelve, y con un horario que tenga profe.
+  const puedeSeparar = !cargandoRenovacion && !esRenovacion && selSlots.length > 0;
+  const separar = abonoRaw === "si" && !esRenovacion;
+  const [empiezaEl, setEmpiezaEl] = useState("");
+  const abonoQ = useQuery({
+    queryKey: ["reserva", "abono", planId],
+    queryFn: () => reservasPublicApi.cotizarAbono(planId),
+    enabled: puedeSeparar || separar,
+    retry: 1,
+  });
+  const elegirAbono = (si: boolean) =>
+    nav({ to: "/checkout/$planId", params: { planId }, search: { slots: slotsRaw, abono: si ? "si" : undefined }, replace: true });
 
   const plansQ = useQuery({ queryKey: ["plans"], queryFn: () => plansApi.list() });
   const cfgQ = useQuery({ queryKey: ["schedule", "config"], queryFn: () => scheduleApi.config() });
@@ -187,7 +202,8 @@ function CheckoutPage() {
     );
   }
 
-  const cop = promoAplicada ? promoAplicada.precio.finalCop : copAcobrar(plan, trm);
+  const copMes = promoAplicada ? promoAplicada.precio.finalCop : copAcobrar(plan, trm);
+  const cop = separar ? (abonoQ.data?.abonoCop ?? Math.ceil(copMes / 2)) : copMes;
   const mostrar = promoAplicada ? preciosParaMostrar(promoAplicada.precio) : null;
 
   async function submitForm(e: React.FormEvent) {
@@ -202,7 +218,11 @@ function CheckoutPage() {
       setError(phoneError);
       return;
     }
-    if (!loggedIn) {
+    if (separar && !empiezaEl) {
+      setError("Elige el día en que quieres empezar.");
+      return;
+    }
+    if (!loggedIn && !separar) {
       if (password.length < 8) { setError("La contraseña debe tener al menos 8 caracteres."); return; }
       if (password !== password2) { setError("Las contraseñas no coinciden."); return; }
     }
@@ -220,7 +240,9 @@ function CheckoutPage() {
         // que una estudiante "eligiera" una hora en su zona y se le
         // reasignara el profesor.
         slots: esRenovacion ? undefined : selSlots,
-        password: loggedIn ? undefined : password,
+        // Al separar el cupo todavía no se crea la cuenta: nace al pagar el resto.
+        abonoEmpiezaEl: separar ? empiezaEl : undefined,
+        password: loggedIn || separar ? undefined : password,
         // La cuenta se crea después, cuando el pago se aprueba, así que la zona
         // con la que eligió sus horas viaja con el intento. Sin esto elegía
         // viendo Madrid y entraba a la plataforma viendo Bogotá.
@@ -241,7 +263,7 @@ function CheckoutPage() {
       }
       guardarPago({ reference: created.reference, llave: created.accessKey, planId });
       setPago({ reference: created.reference, llave: created.accessKey });
-      nav({ to: "/checkout/$planId", params: { planId }, search: { slots: slotsRaw, pago: created.reference }, replace: true });
+      nav({ to: "/checkout/$planId", params: { planId }, search: { slots: slotsRaw, pago: created.reference, abono: separar ? "si" : undefined }, replace: true });
       setLoading(false);
     } catch (err: any) {
       setError(err?.message ?? "No pudimos iniciar el pago. Intenta de nuevo.");
@@ -252,9 +274,13 @@ function CheckoutPage() {
   const lockField = loggedIn; // datos del usuario logueado no se editan
   const pagando = !!pago && !!directo;
 
-  function alAprobar() {
+  function alAprobar(e: EstadoDePago) {
     if (!pago) return;
     borrarPago();
+    if (e.reservaCodigo) {
+      nav({ to: "/reserva/$codigo", params: { codigo: e.reservaCodigo }, replace: true });
+      return;
+    }
     qc.invalidateQueries({ queryKey: ["me"] });
     // La misma confirmación que al volver de la pasarela: registra la compra
     // en el píxel y lleva al portal.
@@ -294,7 +320,7 @@ function CheckoutPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-ink/70">Paso 3 de 3</p>
           <h1 className="mt-2 font-display text-[32px] font-extrabold uppercase leading-[1.02] tracking-[-0.02em] text-brand-ink md:text-[44px]">
             {pagando ? (
-              <>Paga tu <span className="marker-highlight">plan</span></>
+              separar ? <>Separa tu <span className="marker-highlight">cupo</span></> : <>Paga tu <span className="marker-highlight">plan</span></>
             ) : (
               <>{loggedIn ? "Confirma tus" : "Completa tus"} <span className="marker-highlight">datos</span></>
             )}
@@ -304,7 +330,7 @@ function CheckoutPage() {
               ? "Elige cómo quieres pagar."
               : loggedIn
                 ? `Compras con tu cuenta. ${directo ? "Al continuar eliges cómo pagar." : "Al continuar irás a la pasarela de pago segura."}`
-                : `Los necesitamos para crear tu cuenta. ${directo ? "Al continuar eliges cómo pagar." : "Al continuar irás a la pasarela de pago segura."}`}
+                : `${separar ? "Los necesitamos para separar tu cupo." : "Los necesitamos para crear tu cuenta."} ${directo ? "Al continuar eliges cómo pagar." : "Al continuar irás a la pasarela de pago segura."}`}
           </p>
         </header>
 
@@ -319,10 +345,10 @@ function CheckoutPage() {
                 >
                   <span>
                     <b>{plan.name}</b>
-                    {promoAplicada ? <> · {promoAplicada.promo.checkoutLabel?.trim() || "Promo"}</> : null}
+                    {separar ? <> · Abono del 50 %</> : promoAplicada ? <> · {promoAplicada.promo.checkoutLabel?.trim() || "Promo"}</> : null}
                   </span>
                   <span className="shrink-0">
-                    {promoAplicada ? (
+                    {promoAplicada && !separar ? (
                       <span className="mr-1.5 text-xs text-brand-ink/70 line-through">
                         {copFmt.format(promoAplicada.precio.listaCop)}
                       </span>
@@ -366,7 +392,7 @@ function CheckoutPage() {
               </div>
             )}
 
-            {selSlots.length > 0 && !availQ.isLoading && !assignable ? (
+            {selSlots.length > 0 && !availQ.isLoading && !assignable && !separar ? (
               <div role="note" className="mt-4 border-2 border-brand-ink bg-brand-yellow-soft px-4 py-3 text-sm text-brand-ink">
                 Ese horario está muy solicitado 💛 Completa tu compra con tranquilidad: te contactamos en
                 menos de 24&nbsp;h hábiles para coordinar tu profesor. <strong>Tu cupo queda garantizado.</strong>
@@ -374,6 +400,32 @@ function CheckoutPage() {
             ) : null}
 
             <form onSubmit={submitForm} className="mt-5 flex flex-col gap-4">
+              {separar || (puedeSeparar && assignable && abonoQ.data) ? (
+                <fieldset className="border-2 border-brand-ink p-4 text-sm text-brand-ink">
+                  <legend className="px-1 font-bold">¿Cuándo quieres empezar?</legend>
+                  <label className="flex min-h-11 items-center gap-2.5">
+                    <input type="radio" name="abono" className="size-4 accent-brand-ink" checked={!separar} onChange={() => elegirAbono(false)} />
+                    <span>Ya mismo: pago el mes completo, {copFmt.format(copMes)}</span>
+                  </label>
+                  <label className="flex min-h-11 items-center gap-2.5">
+                    <input type="radio" name="abono" className="size-4 accent-brand-ink" checked={separar} onChange={() => elegirAbono(true)} />
+                    <span>Más adelante: separo mi cupo con la mitad{abonoQ.data ? `, ${copFmt.format(abonoQ.data.abonoCop)}` : ""}</span>
+                  </label>
+                  {separar ? (
+                    <div className="mt-2">
+                      <Field label="Día en que empiezas" htmlFor="empiezaEl" hint="Guardamos tu horario y tu profe máximo un mes.">
+                        <input id="empiezaEl" type="date" className={inputClass} value={empiezaEl}
+                          min={abonoQ.data?.desde} max={abonoQ.data?.hasta}
+                          onChange={(e) => setEmpiezaEl(e.target.value)} required />
+                      </Field>
+                      <p className="mt-3">
+                        Pagas lo que falta antes de ese día, desde un enlace que te enviamos al correo. Si no, tu horario se
+                        libera. <strong>El abono no se devuelve.</strong>
+                      </p>
+                    </div>
+                  ) : null}
+                </fieldset>
+              ) : null}
               <Field label="Nombre completo" htmlFor="fullName">
                 <input id="fullName" className={inputClass} value={form.fullName}
                   onChange={(e) => setForm({ ...form, fullName: e.target.value })}
@@ -396,7 +448,7 @@ function CheckoutPage() {
                     required disabled={lockField} />
                 </Field>
               </div>
-              {!loggedIn ? (
+              {!loggedIn && !separar ? (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <Field label="Contraseña" htmlFor="password" hint="Mínimo 8 caracteres — con ella entrarás a tu portal.">
                     <input id="password" type="password" className={inputClass} value={password}
@@ -450,14 +502,19 @@ function CheckoutPage() {
                   <dd>−{copFmt.format(promoAplicada.precio.descuentoCop)}</dd>
                 </div>
                 <div className="flex justify-between gap-3 border-t-2 border-brand-ink pt-1 font-extrabold">
-                  <dt>Se cobra</dt>
-                  <dd>{copFmt.format(cop)}</dd>
+                  <dt>{separar ? "Primer mes" : "Se cobra"}</dt>
+                  <dd>{copFmt.format(copMes)}</dd>
                 </div>
                 <p className="pt-0.5 text-xs font-normal text-brand-ink/70">TRM en vivo.</p>
               </dl>
             ) : (
-              <p className="mt-1 text-xs text-brand-ink/70">Se cobra {copFmt.format(cop)} (TRM en vivo).</p>
+              <p className="mt-1 text-xs text-brand-ink/70">{separar ? "Mes completo:" : "Se cobra"} {copFmt.format(copMes)} (TRM en vivo).</p>
             )}
+            {separar ? (
+              <p className="mt-3 border-2 border-brand-ink bg-white p-3 text-sm text-brand-ink">
+                Hoy pagas la mitad: <b>{copFmt.format(cop)}</b>. El resto se calcula con el dólar del día en que lo pagues.
+              </p>
+            ) : null}
             {horarioDeResumen.length > 0 ? (
               <div className="mt-4 border-2 border-brand-ink bg-white p-3">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-ink/70">

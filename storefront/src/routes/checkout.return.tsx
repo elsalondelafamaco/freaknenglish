@@ -46,6 +46,7 @@ function etiquetaDeClase(iso: string, zona: string): string {
 type ViewState =
   | { kind: "loading" }
   | { kind: "ok"; reference: string | null; planId: string | null; planName: string | null; amountInCents: number | null }
+  | { kind: "abono"; enRevision: boolean; amountInCents: number | null; reference: string | null }
   | { kind: "fail"; reason: string };
 
 function ReturnPage() {
@@ -86,6 +87,12 @@ function ReturnPage() {
       try {
         const r = await checkoutApi.status(id ? { id } : { reference });
         if (cancelled) return;
+        if (r.status === "APPROVED" && r.esAbono) {
+          // Separó su cupo: no hay plan activo ni compra que reportar todavía.
+          borrarPago();
+          setState({ kind: "abono", enRevision: !!r.enRevision, amountInCents: r.amountInCents, reference: r.reference });
+          return;
+        }
         if (r.status === "APPROVED") {
           setState({
             kind: "ok",
@@ -162,6 +169,24 @@ function ReturnPage() {
             </h1>
             <p className="mt-2 text-sm text-brand-ink/80">Estamos verificando la transacción. Esta pantalla se actualiza sola.</p>
           </div>
+        ) : state.kind === "abono" ? (
+          <>
+            <h1 className="mt-10 font-display text-[36px] font-extrabold uppercase leading-[1.02] tracking-[-0.02em] text-brand-ink">
+              {state.enRevision ? "Recibimos tu abono" : <>Tu cupo está <span className="marker-highlight">separado</span></>}
+            </h1>
+            <p className="mt-3 text-[15px] text-brand-ink/80">
+              {state.enRevision
+                ? "Tu horario se ocupó mientras se confirmaba el pago. No pagues otra vez: escríbenos y lo resolvemos contigo."
+                : "Te enviamos un correo con tu fecha de inicio y el enlace para pagar lo que falta."}
+            </p>
+            <p className="mt-5 text-xs text-brand-ink/70">
+              {state.amountInCents != null ? `Pagaste ${copFmt.format(state.amountInCents / 100)} COP · ` : ""}
+              {state.reference ? <>Ref. <span className="font-mono">{state.reference}</span></> : null}
+            </p>
+            <a href="https://wa.me/573012646770" target="_blank" rel="noopener noreferrer" className={`${state.enRevision ? btnPrimary : btnSecondary} mt-5`}>
+              Escribir por WhatsApp
+            </a>
+          </>
         ) : state.kind === "ok" ? (
           <>
             <div

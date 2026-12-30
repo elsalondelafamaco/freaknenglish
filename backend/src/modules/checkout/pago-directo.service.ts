@@ -131,7 +131,12 @@ export class PagoDirectoService {
   }
 
   /** El estado tal como lo lee el navegador, con el siguiente paso si está en curso. */
-  private respuesta(intent: PaymentIntent, tx: TransaccionWompi | null) {
+  private async respuesta(intent: PaymentIntent, tx: TransaccionWompi | null) {
+    // Quien pagó el abono (tiene la llave) pasa directo a la página de su cupo.
+    const reserva =
+      intent.esAbono && intent.reservaId
+        ? await this.prisma.reservaCupo.findUnique({ where: { id: intent.reservaId }, select: { codigo: true } })
+        : null
     const pendiente = intent.status === 'PENDING' && !!intent.wompiId
     const enCurso =
       pendiente && !!intent.paymentStartedAt && Date.now() - intent.paymentStartedAt.getTime() < EN_CURSO_MS
@@ -148,6 +153,8 @@ export class PagoDirectoService {
       amountInCents: intent.amountInCents,
       currency: intent.currency,
       esRenovacion: intent.esRenovacion,
+      esAbono: intent.esAbono,
+      reservaCodigo: reserva?.codigo ?? null,
       // Si hay fuente en el intento, el débito automático se activa cuando el
       // pago se apruebe. Si el navegador lo pidió y esto viene vacío, no se pudo.
       debitoAutomatico: intent.wompiPaymentSourceId
@@ -225,7 +232,7 @@ export class PagoDirectoService {
       // Ya hay un cobro en curso: se devuelve ese para retomarlo.
       const actual = (await this.prisma.paymentIntent.findUnique({ where: { id: intent.id } }))!
       const tx = actual.wompiId ? await this.api.transaccion(actual.wompiId) : null
-      return { ...this.respuesta(actual, tx), reanudado: true }
+      return { ...(await this.respuesta(actual, tx)), reanudado: true }
     }
     intent = (await this.prisma.paymentIntent.findUnique({ where: { id: intent.id } }))!
     const refCobro = `${intent.reference}-${intent.attempts}`
@@ -268,7 +275,7 @@ export class PagoDirectoService {
       await this.wompi.finalizeTransaction(tx, 'pago-directo')
       intent = (await this.prisma.paymentIntent.findUnique({ where: { id: intent.id } }))!
     }
-    return { ...this.respuesta(intent, tx), ...(fuente.fallo ? { debitoAutomaticoFallo: true } : {}) }
+    return { ...(await this.respuesta(intent, tx)), ...(fuente.fallo ? { debitoAutomaticoFallo: true } : {}) }
   }
 
   /**
@@ -284,7 +291,8 @@ export class PagoDirectoService {
   private async prepararFuente(intent: PaymentIntent, datos: DatosDePago) {
     const vacio = { wompiPaymentSourceId: null, cardBrand: null, cardLast4: null }
     const previa = intent.wompiPaymentSourceId
-    if (datos.metodo !== 'CARD' || !datos.debitoAutomatico) {
+    // Un abono no es una mensualidad: no deja un cobro mensual programado.
+    if (datos.metodo !== 'CARD' || !datos.debitoAutomatico || intent.esAbono) {
       if (previa) await this.debito.anularFuenteSegura(previa)
       return { datos: previa ? vacio : {}, fallo: false }
     }
